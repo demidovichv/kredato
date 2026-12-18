@@ -141,8 +141,8 @@ p{color:var(--k-text)}
 header.site{position:sticky;top:0;z-index:var(--k-z-header)}
 header.site .wrap{align-items:center}
 nav{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
-nav a{margin-left:0;padding:8px 12px;border-radius:var(--r-sm);transition:background var(--k-transition),color var(--k-transition)}
-nav a:hover{background:var(--k-accent-soft);color:var(--k-text);text-decoration:none}
+nav a{margin-left:0;padding:8px 12px;border-radius:var(--r-sm);color:var(--text);transition:background var(--k-transition),color var(--k-transition)}
+nav a:hover{background:var(--k-accent-soft);color:#fff;text-decoration:none}
 nav a.active{color:var(--k-text);font-weight:var(--fw-semibold)}
 /* бургер для мобильных (по умолчанию скрыт, показывается в @media <=600px — В9) */
 .nav-toggle{display:none}
