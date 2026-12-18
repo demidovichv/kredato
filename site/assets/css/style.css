@@ -168,7 +168,7 @@ nav a.active{color:var(--k-text);font-weight:var(--fw-semibold)}
 .btn:active{transform:translateY(0)}
 .btn:focus-visible{outline:none;box-shadow:var(--shadow-focus)}
 /* размеры */
-.btn.sm{padding:9px 18px;font-size:var(--fs-sm)}
+.btn.sm{padding:12px 24px;font-size:var(--fs-sm)}
 .btn.lg{padding:16px 34px;font-size:var(--fs-md)}
 .btn.block{display:block;width:100%}
 /* варианты */
@@ -176,7 +176,7 @@ nav a.active{color:var(--k-text);font-weight:var(--fw-semibold)}
 .btn.alt:hover{background:#1fa883}
 .btn.ghost{background:transparent;color:var(--k-text);border-color:var(--k-border)}
 .btn.ghost:hover{background:var(--k-bg-elev);border-color:var(--k-accent)}
-.btn.link{background:transparent;color:var(--k-accent);padding:8px 4px}
+.btn.link{background:transparent;color:var(--k-accent);padding:10px 16px}
 .btn.link:hover{background:transparent;text-decoration:underline;box-shadow:none;transform:none}
 /* кнопка-«мягкая» для вторичных CTA (compliance-дружелюбная) */
 .btn.soft{background:var(--k-accent-soft);color:var(--k-accent);border-color:transparent}
@@ -412,7 +412,7 @@ table.compare tr.winner{background:var(--k-accent-2-soft)}
 .rates-ticker{background:var(--k-card);border:1px solid var(--k-border);border-radius:var(--r-lg);padding:20px;margin:24px 0}
 .rates-ticker .tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
 .rates-ticker .tabs button{background:var(--k-bg);border:1px solid var(--k-border);color:var(--k-muted);
-  border-radius:var(--r-pill);padding:6px 14px;font-size:13px;cursor:pointer}
+  border-radius:var(--r-pill);padding:10px 16px;font-size:14px;cursor:pointer}
 .rates-ticker .tabs button[aria-selected="true"]{background:var(--k-accent-soft);color:var(--k-accent);border-color:var(--k-accent)}
 .rates-ticker .row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--k-border);font-size:14px}
 .rates-ticker .row:last-child{border-bottom:0}
@@ -435,7 +435,7 @@ table.compare tr.winner{background:var(--k-accent-2-soft)}
 .sticky-cta .inner{display:flex;align-items:center;gap:12px;max-width:980px;margin:0 auto;flex-wrap:wrap}
 .sticky-cta p{font-size:13px;color:var(--k-muted);margin:0;flex:1 1 200px}
 .sticky-cta .optin-inline{flex:1 1 240px;margin:0}
-.sticky-cta .close{background:none;border:0;color:var(--k-muted);font-size:20px;cursor:pointer;line-height:1}
+.sticky-cta .close{background:none;border:0;color:var(--k-muted);font-size:24px;cursor:pointer;line-height:1;padding:8px 12px}
 @media(max-width:600px){.sticky-cta p{display:none}}
 
 /* 4.19 Анимации появления (P1) — последовательное появление при загрузке и скролле */
@@ -620,8 +620,8 @@ main .layout{max-width:980px;margin:0 auto;padding:0 20px;display:grid;grid-temp
 .calculator .field input[type=number]{-moz-appearance:textfield;appearance:textfield}
 /* кастомный степпер: − [поле] + */
 .stepper{display:flex;align-items:center;gap:8px}
-.stepper input[type=number]{flex:1;text-align:center;font-variant-numeric:tabular-nums;font-weight:600;padding:10px 4px}
-.step-btn{flex:0 0 auto;width:38px;height:38px;border-radius:50%;border:1px solid var(--k-border);background:var(--k-bg2);color:var(--k-accent);font-size:20px;line-height:1;cursor:pointer;transition:background .15s,border-color .15s,transform .05s;display:flex;align-items:center;justify-content:center;user-select:none}
+.stepper input[type=number]{flex:1;text-align:center;font-variant-numeric:tabular-nums;font-weight:600;padding:12px 8px}
+.step-btn{flex:0 0 auto;width:44px;height:44px;border-radius:50%;border:1px solid var(--k-border);background:var(--k-bg2);color:var(--k-accent);font-size:24px;line-height:1;cursor:pointer;transition:background .15s,border-color .15s,transform .05s;display:flex;align-items:center;justify-content:center;user-select:none}
 .step-btn:hover{background:var(--k-accent-soft);border-color:var(--k-accent)}
 .step-btn:active{transform:scale(.92)}
 .step-btn:focus{outline:none;border-color:var(--k-accent);box-shadow:0 0 0 3px rgba(61,123,255,.25)}
