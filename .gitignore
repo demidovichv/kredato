@@ -26,3 +26,6 @@ _exports/
 infra/rank-tracking/gsc-service-account.json
 # SerpApi API ключ
 infra/rank-tracking/serpapi_config.json
+
+# Агентская конфигурация Hermes — не в публичный репозиторий
+.hermes/skills/
