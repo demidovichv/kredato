@@ -112,6 +112,10 @@ body{font-family:var(--k-font-sans);font-size:var(--fs-base);line-height:1.7;-we
 .theme-light{
   --bg:#f5f7fb; --bg2:#ffffff; --card:#ffffff; --text:#16202e; --k-card:#ffffff; --k-border:#e2e7f0;
   --muted:#5b6678; --accent:#14b8a6; --accent2:#14b8a6; --border:#e2e7f0;
+  --k-text:#16202e; --k-muted:#5b6678; --k-bg-2:#ffffff; --k-bg:#ffffff;
+  --k-accent:#14b8a6; --k-accent-2:#14b8a6; --k-accent-soft:rgba(20,184,166,.12);
+  --k-accent-2-soft:rgba(20,184,166,.12); --k-on-accent:#ffffff; --k-bg-elev:rgba(20,184,166,.06);
+  --k-warn:#b9760a; --k-danger:#d83a48;
   --warn:#b9760a; --danger:#d83a48;
   --font-heading:'Outfit','Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;
   --font-body:'Inter','Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;
@@ -368,7 +372,7 @@ table.compare tr.winner{background:var(--k-accent-2-soft)}
 .cta-band p{color:var(--k-muted);max-width:560px;margin:0 auto var(--sp-5);font-size:var(--fs-base)}
 /* кнопка в CTA — синий акцент (консистентно с логотипом), НЕ бирюзовый */
 .cta-band .btn{background:var(--k-accent);color:var(--k-on-accent);border-color:transparent}
-.cta-band .btn:hover{background:#2f6ae8}
+.cta-band .btn:hover{background:#0e9c7c}
 /* 4.12b calc-note — примерный расчёт (В7) */
 .cta-band .calc-note{display:inline-block;margin-top:10px;font-size:13px;color:var(--k-accent-2);
   background:var(--k-accent-2-soft);border:1px solid var(--k-accent-2);border-radius:var(--r-pill);padding:4px 12px}
@@ -578,7 +582,7 @@ main .layout{max-width:980px;margin:0 auto;padding:0 20px;display:grid;grid-temp
 .stepper{display:flex;align-items:center;gap:8px}
 .stepper input[type=number]{flex:1;text-align:center;font-variant-numeric:tabular-nums;font-weight:600;padding:10px 4px}
 .step-btn{flex:0 0 auto;width:38px;height:38px;border-radius:50%;border:1px solid var(--k-border);background:var(--k-bg2);color:var(--k-accent);font-size:20px;line-height:1;cursor:pointer;transition:background .15s,border-color .15s,transform .05s;display:flex;align-items:center;justify-content:center;user-select:none}
-.step-btn:hover{background:rgba(61,123,255,.15);border-color:var(--k-accent)}
+.step-btn:hover{background:var(--k-accent-soft);border-color:var(--k-accent)}
 .step-btn:active{transform:scale(.92)}
 .step-btn:focus{outline:none;border-color:var(--k-accent);box-shadow:0 0 0 3px rgba(61,123,255,.25)}
 .calculator select{width:100%;padding:10px 12px;background:var(--k-bg2);border:1px solid var(--k-border);border-radius:var(--r-md);color:var(--k-text);font-size:15px}
@@ -601,6 +605,8 @@ main .layout{max-width:980px;margin:0 auto;padding:0 20px;display:grid;grid-temp
 @keyframes noise-move{0%{transform:translate(0,0)}100%{transform:translate(50%,50%)}}
 .glass-card{background:rgba(28,36,54,.55);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(42,52,80,.65);border-radius:16px}
 .glass-card:hover{border-color:rgba(61,123,255,.45);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.theme-light .glass-card{background:rgba(245,247,251,.6);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid #e2e7f0}
+.theme-light .glass-card:hover{border-color:var(--accent);box-shadow:0 8px 24px rgba(20,184,166,.12)}
 .grad-text{background:linear-gradient(135deg,#fff,#a5b4fc);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
 .hero-grid{display:grid;grid-template-columns:1fr .9fr;gap:40px;align-items:center}
 @media(max-width:900px){.hero-grid{grid-template-columns:1fr;gap:24px}}
