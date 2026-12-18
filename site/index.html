@@ -1,11 +1,14 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" class="theme-dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kredato — финансовый гид и рассылка для RU/СНГ</title>
 <meta name="description" content="Kredato: честные разборы банковских продуктов, страхования и заработка. Бесплатные гайды + полезная рассылка по email (double opt-in, по 152-ФЗ).">
-<link rel="stylesheet" href="assets/css/style.css?v=3">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css?v=4">
 <link rel="canonical" href="https://kredato.com/">
 <meta name="keywords" content="финансовая грамотность, банки, страхование, заработок, рассылка Kredato">
 <meta property="og:title" content="Kredato — финансовый гид и рассылка для RU/СНГ">
@@ -88,11 +91,15 @@
 </script>
 </head>
 <body>
-
+<div class="noise-overlay" aria-hidden="true"></div>
 <header class="site">
   <div class="wrap">
     <div class="logo">Kred<span>ato</span></div>
-    <button class="nav-toggle" aria-label="Меню" aria-expanded="false">☰</button>
+        <button class="theme-toggle" aria-label="Переключить тему оформления" title="Тёмная / светлая тема">
+          <span class="theme-icon">🌙</span>
+          <span class="sr-only">Переключить тему</span>
+        </button>
+        <button class="nav-toggle" aria-label="Меню" aria-expanded="false">☰</button>
     <nav>
       <a href="index.html" class="active">Хаб</a>
       <a href="fin/">Финансы</a>
@@ -105,7 +112,7 @@
 
 <!-- Hero с действием в первом экране (В2: .hero.has-tool) -->
 <section class="hero has-tool">
-  <div class="wrap">
+  <div class="wrap hero-grid">
     <span class="tag green">Финансовая грамотность без «халявы»</span>
     <h1>Kredato — разбираемся в деньгах вместе</h1>
     <p class="lead">Банковские продукты, страхование и заработок для RU/СНГ. Честные сравнения, калькуляторы и разборы условий — без спама, только с вашего согласия.</p>
@@ -117,7 +124,7 @@
   <!-- Калькулятор вклада (демо на главной) + подбор по гео -->
   <div class="wrap">
     <div class="grid cols-2" style="align-items:start;gap:24px">
-      <div class="calculator" data-calc="deposit">
+      <div class="calculator glass-card" data-calc="deposit">
         <h3>Калькулятор вклада</h3>
         <div class="field">
           <label for="hm-amt">Сумма вклада, ₽</label>
@@ -150,7 +157,7 @@
         <p class="calc-note">Расчёт — математика по вашим числам. Не финансовая рекомендация.</p>
       </div>
 
-      <div class="calculator" data-widget="geo">
+      <div class="calculator glass-card" data-widget="geo">
         <h3>Подбор офферов по региону</h3>
         <div class="field">
           <label for="geo-sel">Где вы находитесь?</label>
@@ -173,9 +180,9 @@
 <section>
   <div class="wrap">
     <div class="trust-strip">
-      <div class="t"><b>0 ₽</b><span>за подписку — рассылка бесплатна</span></div>
-      <div class="t"><b>double opt-in</b><span>подтверждение email перед письмами</span></div>
-      <div class="t"><b>152-ФЗ</b><span>честно работаем с персональными данными</span></div>
+      <div class="t glass-card"><b>0 ₽</b><span>за подписку — рассылка бесплатна</span></div>
+            <div class="t glass-card"><b>double opt-in</b><span>подтверждение email перед письмами</span></div>
+            <div class="t glass-card"><b>152-ФЗ</b><span>честно работаем с персональными данными</span></div>
     </div>
   </div>
 </section>
@@ -216,17 +223,17 @@
   <div class="wrap">
     <h2 class="section-title">Что внутри</h2>
     <div class="grid cols-3">
-      <div class="card">
+      <div class="card glass-card">
         <div class="card-thumb m18"></div><h3>Финансы и банки</h3>
         <p>Вклады, карты, РКО, ипотека — сравнения, калькуляторы, разбор условий.</p>
         <a href="fin/" class="card-link" aria-label="Финансы и банки"></a>
       </div>
-      <div class="card">
+      <div class="card glass-card">
         <div class="card-thumb m19"></div><h3>Страхование</h3>
         <p>ОСАГО, КАСКО, ипотечное — как не переплатить и где дешевле.</p>
         <a href="strah/" class="card-link" aria-label="Страхование"></a>
       </div>
-      <div class="card">
+      <div class="card glass-card">
         <div class="card-thumb m20"></div><h3>Заработок и обучение</h3>
         <p>Подработка, фриланс, курсы (в т.ч. нейросети) — разбор реальных способов.</p>
         <a href="earning/" class="card-link" aria-label="Заработок и обучение"></a>
@@ -240,16 +247,16 @@
   <div class="wrap">
     <h2 class="section-title">Как это работает</h2>
     <div class="steps">
-      <div class="step">
-        <h3>Подписываешься</h3>
+      <div class="step glass-card">
+              <h3>Подписываешься</h3>
         <p>Оставляешь email и подтверждаешь подписку письмом (double opt-in, по 152-ФЗ).</p>
       </div>
-      <div class="step">
-        <h3>Получаешь разбор</h3>
+      <div class="step glass-card">
+              <h3>Получаешь разбор</h3>
         <p>Гайды, чек-листы и актуальные ставки ЦБ — без спама и кликбейта.</p>
       </div>
-      <div class="step">
-        <h3>Решаешь сам</h3>
+      <div class="step glass-card">
+              <h3>Решаешь сам</h3>
         <p>Сравниваешь по открытым данным и выбираешь продукт у провайдера напрямую.</p>
       </div>
     </div>
@@ -266,7 +273,7 @@
 </section>
 
 <!-- Финальный CTA-баннер (В7: + .calc-note) -->
-<section id="subscribe" class="cta-band">
+<section id="subscribe" class="cta-band glass-card">
   <div class="wrap">
     <h2>Подпишись: разбор ставок ЦБ каждую неделю</h2>
     <p>Бесплатные гайды и полезная рассылка. Отписаться можно в один клик.</p>

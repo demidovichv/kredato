@@ -29,6 +29,43 @@
     }
   }
 
+  /* В0: переключатель темы тёмный/светлый с сохранением в localStorage */
+  var htmlEl = document.documentElement;
+  var themeBtn = document.querySelector(".theme-toggle");
+  var themeIcon = themeBtn ? themeBtn.querySelector(".theme-icon") : null;
+  function applyTheme(theme) {
+    if (theme === "light") {
+      htmlEl.classList.remove("theme-dark");
+      htmlEl.classList.add("theme-light");
+      if (themeIcon) themeIcon.textContent = "☀️";
+    } else {
+      htmlEl.classList.remove("theme-light");
+      htmlEl.classList.add("theme-dark");
+      if (themeIcon) themeIcon.textContent = "🌙";
+    }
+  }
+  function getSavedTheme() {
+    try { return localStorage.getItem("k_theme"); } catch (e) { return null; }
+  }
+  function saveTheme(theme) {
+    try { localStorage.setItem("k_theme", theme); } catch (e) {}
+  }
+  var saved = getSavedTheme();
+  if (saved) {
+    applyTheme(saved);
+  } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+    applyTheme("light");
+  } else {
+    applyTheme("dark");
+  }
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      var isDark = htmlEl.classList.contains("theme-dark");
+      applyTheme(isDark ? "light" : "dark");
+      saveTheme(isDark ? "light" : "dark");
+    });
+  }
+
   /* В9: бургер — переключение класса open на nav (mobile). */
   var toggle = document.querySelector(".nav-toggle");
   var nav = document.querySelector("header.site nav");
