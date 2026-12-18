@@ -438,19 +438,23 @@ table.compare tr.winner{background:var(--k-accent-2-soft)}
 .sticky-cta .close{background:none;border:0;color:var(--k-muted);font-size:20px;cursor:pointer;line-height:1}
 @media(max-width:600px){.sticky-cta p{display:none}}
 
-/* 4.19 Анимации появления (P1) — последовательное появление при скролле */
+/* 4.19 Анимации появления (P1) — последовательное появление при загрузке и скролле */
 .seq-item{
   opacity:0;
-  transform:translateY(24px);
-  transition:opacity .6s ease,transform .6s ease;
+  animation: fadeInUp 0.6s ease forwards;
 }
+.seq-item:nth-child(1){animation-delay:0s}
+.seq-item:nth-child(2){animation-delay:0.15s}
+.seq-item:nth-child(3){animation-delay:0.3s}
+.seq-item:nth-child(4){animation-delay:0.45s}
 .seq-item.visible{
   opacity:1;
-  transform:translateY(0);
+  animation:none;
 }
-.seq-item:nth-child(2){transition-delay:.15s}
-.seq-item:nth-child(3){transition-delay:.3s}
-.seq-item:nth-child(4){transition-delay:.45s}
+@keyframes fadeInUp{
+  from{opacity:0;transform:translateY(24px)}
+  to{opacity:1;transform:translateY(0)}
+}
 
 /* P1: калькулятор — плавная смена цифр результата */
 .calc-value{
