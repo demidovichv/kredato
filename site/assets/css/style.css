@@ -456,6 +456,16 @@ table.compare tr.winner{background:var(--k-accent-2-soft)}
   to{opacity:1;transform:translateY(0)}
 }
 
+/* P2: Hero reveal — fade-in + незначительный scale при загрузке страницы */
+.hero-reveal{
+  opacity:0;
+  animation: fadeInUp 0.7s ease forwards;
+}
+.hero-reveal:nth-child(1){animation-delay:0s}
+.hero-reveal:nth-child(2){animation-delay:0.12s}
+.hero-reveal:nth-child(3){animation-delay:0.24s}
+.hero-reveal:nth-child(4){animation-delay:0.36s}
+
 /* P1: калькулятор — плавная смена цифр результата */
 .calc-value{
   display:inline-block;
