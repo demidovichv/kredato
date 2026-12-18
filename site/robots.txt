@@ -7,5 +7,7 @@ Disallow: /assets/pdf/
 
 # Служебное
 Disallow: /go/
+Disallow: /subscribe.html/
+Disallow: /subscribe/confirmed/
 
 Sitemap: https://kredato.com/sitemap.xml
