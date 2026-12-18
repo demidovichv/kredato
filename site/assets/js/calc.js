@@ -8,7 +8,23 @@
   var fmt = function (n) { return Math.round(n).toLocaleString("ru-RU") + " ₽"; };
   var pct = function (n) { return (Math.round(n * 100) / 100).toLocaleString("ru-RU"); };
 
-  /* дифференцированный платёж (аннуитет) — стандарт ипотеки/кредита */
+  /* P1: плавный счётчик чисел в результате калькулятора */
+var calcAnim = {};
+function animateValue(el, from, to, duration) {
+  var start = performance.now();
+  function tick(now) {
+    var progress = Math.min((now - start) / duration, 1);
+    var current = from + (to - from) * progress;
+    var formatted = Math.round(current).toLocaleString("ru-RU") + " ₽";
+    el.textContent = formatted;
+    if (progress < 1) {
+      requestAnimationFrame(tick);
+    } else {
+      el.textContent = Math.round(to).toLocaleString("ru-RU") + " ₽";
+    }
+  }
+  requestAnimationFrame(tick);
+}
   function annuity(P, annualRate, months) {
     var r = annualRate / 100 / 12;
     if (r === 0) return P / months;
@@ -97,7 +113,35 @@
       block.querySelectorAll("[data-f]").forEach(function (el) {
         f[el.getAttribute("data-f")] = el.type === "checkbox" ? el.checked : el.value;
       });
-      out.innerHTML = fn(f);
+      var newHtml = fn(f);
+
+      /* Собираем предыдущие значения из текущих calc-value spans */
+      var prevVals = [];
+      out.querySelectorAll(".calc-value").forEach(function (el) {
+        prevVals.push(parseFloat(el.getAttribute("data-to")) || 0);
+      });
+
+      /* Оборачиваем числа внутри <b> в calc-value spans с from/to */
+      var bIndex = 0;
+      newHtml = newHtml.replace(/<b>([^<]*)<\/b>/g, function (match, content) {
+        var toMatch = content.match(/[\d\s]+/);
+        var to = toMatch ? num(toMatch[0]) : 0;
+        var from = prevVals[bIndex] || 0;
+        bIndex++;
+        var animated = content.replace(/([\d][\d\s]*)/, '<span class="calc-value" data-from="' + from + '" data-to="$1">$1</span>');
+        return '<b>' + animated + '</b>';
+      });
+
+      out.innerHTML = newHtml;
+
+      /* Запускаем анимацию для каждого calc-value */
+      out.querySelectorAll(".calc-value").forEach(function (el) {
+        var from = parseFloat(el.getAttribute("data-from")) || 0;
+        var to = parseFloat(el.getAttribute("data-to")) || 0;
+        if (Math.abs(from - to) > 0.5) {
+          animateValue(el, from, to, 700);
+        }
+      });
     }
     fields.forEach(function (el) {
       el.addEventListener(el.type === "checkbox" ? "change" : "input", recompute);

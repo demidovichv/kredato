@@ -138,4 +138,20 @@
       }).catch(function () {});
     } catch (e) {}
   }
+
+  /* В5: sequence appearance — карточки появляются по одной при скролле в зону видимости */
+  (function () {
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.15, rootMargin: '0px 0px -50px 0px' });
+
+    document.querySelectorAll('.seq-item').forEach(function (el) {
+      observer.observe(el);
+    });
+  })();
 })();

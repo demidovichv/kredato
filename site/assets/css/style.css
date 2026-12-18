@@ -438,6 +438,25 @@ table.compare tr.winner{background:var(--k-accent-2-soft)}
 .sticky-cta .close{background:none;border:0;color:var(--k-muted);font-size:20px;cursor:pointer;line-height:1}
 @media(max-width:600px){.sticky-cta p{display:none}}
 
+/* 4.19 Анимации появления (P1) — последовательное появление при скролле */
+.seq-item{
+  opacity:0;
+  transform:translateY(24px);
+  transition:opacity .6s ease,transform .6s ease;
+}
+.seq-item.visible{
+  opacity:1;
+  transform:translateY(0);
+}
+.seq-item:nth-child(2){transition-delay:.15s}
+.seq-item:nth-child(3){transition-delay:.3s}
+.seq-item:nth-child(4){transition-delay:.45s}
+
+/* P1: калькулятор — плавная смена цифр результата */
+.calc-value{
+  display:inline-block;
+  transition:none;
+}
 /* 4.18 Партнёрский disclosure (compliance: 38-ФЗ, не называем сети) — В8 (уже был) */
 .notice.advertiser{display:block;background:transparent;border:1px solid var(--k-border);border-radius:var(--r-sm);color:var(--k-muted);font-size:14px;line-height:1.6;margin:var(--sp-6) auto;max-width:860px;padding:12px 16px}
 .notice.advertiser p{margin:0}
