@@ -110,25 +110,18 @@ body{font-family:var(--k-font-sans);font-size:var(--fs-base);line-height:1.7;-we
 /* ---------- 2. СВЕТЛАЯ АЛЬТЕРНАТИВА ---------- */
 /* Добавь на <html>: class="theme-light". Переопределяем только цвета. */
 .theme-light{
-  --k-bg:#f5f7fb; --k-bg-2:#ffffff; --k-card:#ffffff; --k-text:#16202e;
-  --k-muted:#5b6678; --k-accent:#2f6ae8; --k-accent-2:#129e7c;
-  --k-border:#e2e7f0; --k-warn:#b9760a; --k-danger:#d83a48;
-  --k-accent-soft:rgba(47,106,232,.08);
-  --k-accent-2-soft:rgba(18,158,124,.08);
-  --k-bg-elev:#eef2f8; --k-on-accent:#ffffff;
-  --k-shade:rgba(20,30,50,.30);
-  --k-ring:rgba(47,106,232,.40);
-  --shadow-sm:0 1px 2px rgba(20,30,50,.08);
-  --shadow-md:0 6px 18px rgba(20,30,50,.10);
-  --shadow-lg:0 18px 48px rgba(20,30,50,.14);
+  --bg:#f5f7fb; --bg2:#ffffff; --card:#ffffff; --text:#16202e; --k-card:#ffffff; --k-border:#e2e7f0;
+  --muted:#5b6678; --accent:#2f6ae8; --accent-2:#129e7c;
+  --warn:#b9760a; --danger:#d83a48;
+  --font-heading:'Outfit','Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;
+  --font-body:'Inter','Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;
 }
-/* Светлая тема: header/footer/hero используют --k-bg-2, поэтому перекрашиваются сами */
-.theme-light header.site,
-.theme-light footer.site,
-.theme-light .hero{background:var(--k-bg-2);border-color:var(--k-border)}
-.theme-light .hero{background:linear-gradient(180deg,var(--k-bg-2),var(--k-bg))}
-.theme-light .warning{background:#fdf3e2;border-color:var(--k-warn);color:var(--k-warn)}
+.theme-light body{background:var(--bg);color:var(--text)}
+.theme-light header.site{background:var(--bg2);border-color:var(--k-border)}
+.theme-light .hero{background:linear-gradient(180deg,var(--bg2),var(--bg))}
+.theme-light .warning{background:#fdf3e2;border-color:var(--warn);color:var(--warn)}
 .theme-light .lead-form input[type=email]{background:var(--k-bg-2)}
+.theme-light .noise-overlay{opacity:.02}
 
 /* ---------- 3. БАЗОВАЯ ТИПОГРАФИКА (уровень системы) ---------- */
 h1,h2,h3,h4{color:var(--k-text);line-height:var(--lh-tight);font-weight:var(--fw-bold)}
