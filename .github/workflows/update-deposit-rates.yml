@@ -9,7 +9,7 @@ on:
 jobs:
   update-rates:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
 
@@ -17,7 +17,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.PAT_TOKEN }}
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -36,10 +36,12 @@ jobs:
 
       - name: Commit and push rates
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           git config user.name "kredato-bot"
           git config user.email "bot@kredato.com"
+
+          git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/demidovichv/kredato.git
 
           git add site/index.html site/assets/data/rates.json site/assets/data/rates.status.json || true
 
