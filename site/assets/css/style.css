@@ -1,7 +1,7 @@
 /* kredato.com — единый стиль хаба + поддоменов (чистый CSS, без фреймворков) */
 :root{
   --bg:#0f1420; --bg2:#161c2c; --card:#1c2436; --text:#e8ecf5; --k-card:#1c2436; --k-border:#2a3450; --r-lg:14px; --r-md:10px; --sp-6:24px; --sp-4:16px;
-  --muted:#9aa6c0; --accent:#3d7bff; --accent2:#27c09a; --border:#2a3450;
+  --muted:#9aa6c0; --accent:#14b8a6; --accent2:#27c09a; --border:#2a3450;
   --warn:#ffb020; --danger:#ff5c6c;
   --font-heading:'Outfit','Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;
   --font-body:'Inter','Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;
@@ -111,7 +111,7 @@ body{font-family:var(--k-font-sans);font-size:var(--fs-base);line-height:1.7;-we
 /* Добавь на <html>: class="theme-light". Переопределяем только цвета. */
 .theme-light{
   --bg:#f5f7fb; --bg2:#ffffff; --card:#ffffff; --text:#16202e; --k-card:#ffffff; --k-border:#e2e7f0;
-  --muted:#5b6678; --accent:#2f6ae8; --accent-2:#129e7c;
+  --muted:#5b6678; --accent:#14b8a6; --accent2:#14b8a6; --border:#e2e7f0;
   --warn:#b9760a; --danger:#d83a48;
   --font-heading:'Outfit','Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;
   --font-body:'Inter','Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;
