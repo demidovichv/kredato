@@ -161,18 +161,51 @@ def extract_sheet_date(ws) -> 'date | None':
         for row in ws.iter_rows(values_only=True):
             for cell in row:
                 if isinstance(cell, str):
-                    for fmt in ('%d.%m.%Y', '%Y-%m-%d', '%m/%d/%Y'):
+                    # Пробуем разные форматы дат
+                    for fmt in ('%d.%m.%Y', '%Y-%m-%d', '%m/%d/%Y', '%d/%m/%Y', '%Y.%m.%d', '%d.%m.%y'):
                         try:
                             return datetime.strptime(cell.strip(), fmt).date()
                         except ValueError:
                             pass
-                if hasattr(cell, 'value') and isinstance(cell.value, str):
-                    for fmt in ('%d.%m.%Y', '%Y-%m-%d', '%m/%d/%Y'):
+                    # Пробуем распарсить как Excel serial date number (если это число)
+                    try:
+                        val = float(cell)
+                        # Excel serial date: days since 1900-01-01 (с поправкой на баг 1900 года)
+                        if 1 <= val <= 100000:
+                            from datetime import timedelta
+                            base = datetime(1899, 12, 30)  # Excel epoch
+                            return (base + timedelta(days=val)).date()
+                    except (ValueError, OverflowError):
+                        pass
+                # Если это datetime объект (openpyxl иногда возвращает datetime)
+                if hasattr(cell, 'date') and callable(getattr(cell, 'date', None)):
+                    try:
+                        return cell.date()
+                    except Exception:
+                        pass
+                # Если у объекта есть атрибут value
+                if hasattr(cell, 'value') and cell.value is not None:
+                    val = cell.value
+                    if isinstance(val, str):
+                        for fmt in ('%d.%m.%Y', '%Y-%m-%d', '%m/%d/%Y', '%d/%m/%Y', '%Y.%m.%d', '%d.%m.%y'):
+                            try:
+                                return datetime.strptime(val.strip(), fmt).date()
+                            except ValueError:
+                                pass
+                    elif isinstance(val, (int, float)):
                         try:
-                            return datetime.strptime(cell.value.strip(), fmt).date()
-                        except ValueError:
+                            from datetime import timedelta
+                            base = datetime(1899, 12, 30)
+                            if 1 <= val <= 100000:
+                                return (base + timedelta(days=val)).date()
+                        except (ValueError, OverflowError):
                             pass
-    except Exception:
+                    elif isinstance(val, datetime):
+                        return val.date()
+                    elif isinstance(val, date):
+                        return val
+    except Exception as e:
+        print(f"  -> extract_sheet_date error: {e}")
         pass
     return None
 
@@ -236,9 +269,34 @@ def main() -> int:
     today_str = date.today().strftime("%d.%m.%Y")
     today = date.today()
 
-    deposits_bytes = fetch_xlsx(CBR_DEPOSITS)
-    loans_bytes = fetch_xlsx(CBR_LOANS)
-    mortgage_bytes = fetch_xlsx(CBR_MORTGAGE)
+    # Загружаем файлы и сохраняем HTTP заголовки для fallback дат
+    deposits_bytes = None
+    loans_bytes = None
+    mortgage_bytes = None
+    sheet_dates = []
+
+    for url, name in [(CBR_DEPOSITS, "deposits"), (CBR_LOANS, "loans"), (CBR_MORTGAGE, "mortgage")]:
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=60)
+            r.raise_for_status()
+            content = r.content
+            # Сохраняем Last-Modified заголовок
+            lm = r.headers.get('Last-Modified')
+            if lm:
+                try:
+                    lm_date = datetime.strptime(lm, '%a, %d %b %Y %H:%M:%S %Z').date()
+                    sheet_dates.append(lm_date)
+                    print(f"  -> {name}: HTTP Last-Modified = {lm_date}")
+                except Exception as e:
+                    print(f"  -> {name}: failed to parse Last-Modified: {e}")
+            if name == "deposits":
+                deposits_bytes = content
+            elif name == "loans":
+                loans_bytes = content
+            else:
+                mortgage_bytes = content
+        except Exception as e:
+            print(f"  -> fetch failed {name}: {e}")
 
     deposits = safe_range(
         extract_latest_deposits(deposits_bytes) if deposits_bytes else None,
@@ -257,27 +315,30 @@ def main() -> int:
     )
 
     source = "cbr_xlsx_fallback"
-    if deposits_bytes and loans_bytes:
+
+    # Парсим даты из ячеек XLSX
+    for data in (deposits_bytes, loans_bytes, mortgage_bytes):
+        if not data:
+            continue
+        try:
+            from openpyxl import load_workbook
+            wb = load_workbook(BytesIO(data), data_only=True, read_only=True)
+            ws = wb.active or wb[wb.sheetnames[0]]
+            d = extract_sheet_date(ws)
+            if d:
+                sheet_dates.append(d)
+                print(f"  -> found sheet date: {d}")
+        except Exception as e:
+            print(f"  -> extract_sheet_date failed: {e}")
+            pass
+
+    if sheet_dates:
         source = "cbr_xlsx"
-        sheet_dates = []
-        for data in (deposits_bytes, loans_bytes, mortgage_bytes):
-            if not data:
-                continue
-            try:
-                from openpyxl import load_workbook
-                wb = load_workbook(BytesIO(data), data_only=True, read_only=True)
-                ws = wb.active or wb[wb.sheetnames[0]]
-                d = extract_sheet_date(ws)
-                if d:
-                    sheet_dates.append(d)
-            except Exception:
-                pass
-        if sheet_dates:
-            max_sheet_date = max(sheet_dates)
-            if (today - max_sheet_date).days > 3:
-                write_status(source, stale=True, error=f"max_sheet_date={max_sheet_date.isoformat()}")
-                print(f"Stale guard triggered: max_sheet_date={max_sheet_date}")
-                return 1
+        max_sheet_date = max(sheet_dates)
+        if (today - max_sheet_date).days > 3:
+            write_status(source, stale=True, error=f"max_sheet_date={max_sheet_date.isoformat()}")
+            print(f"Stale guard triggered: max_sheet_date={max_sheet_date}")
+            return 1
         write_status(source)
     else:
         write_status(source, error="one or more upstream fetches failed")
