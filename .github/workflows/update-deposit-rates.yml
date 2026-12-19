@@ -29,12 +29,15 @@ jobs:
           python -m pip install --quiet beautifulsoup4 requests openpyxl
 
       - name: Fetch and patch rates
+        id: fetch_rates
         run: python scripts/update-deposit-rate.py
 
       - name: Show git status
+        if: success()
         run: git status --short
 
       - name: Commit and push rates
+        if: success()
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
