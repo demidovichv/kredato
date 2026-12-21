@@ -14,6 +14,7 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urljoin
 
 try:
     import requests
@@ -22,7 +23,7 @@ except ImportError as e:
     print(f"Missing dep: {e}. Run: pip install requests beautifulsoup4")
     sys.exit(2)
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 SITE = REPO / "site"
 REPORTS = REPO / "reports" / "agents" / "affiliate"
 REPORTS.mkdir(parents=True, exist_ok=True)
@@ -80,9 +81,9 @@ def scan_go_links() -> list[dict]:
     return unique
 
 
-def check_go_link(link: str) -> dict:
+def check_go_link(link: str, page_url: str = None) -> dict:
     """Проверяет одну /go/* ссылку."""
-    full = f"https://kredato.com{link}" if link.startswith("/") else link
+    full = urljoin(f"https://kredato.com/{page_url}/" if page_url else "https://kredato.com/", link)
     r = fetch(full)
     if r is None:
         return {"status": "error", "detail": "Connection failed"}
@@ -167,7 +168,7 @@ def main() -> int:
     log(f"Найдено /go/* ссылок: {len(go_links)}")
 
     for gl in go_links:
-        check = check_go_link(gl["link"])
+        check = check_go_link(gl["link"], gl.get("page"))
         if check["status"] != "ok":
             results["broken_go_links"].append({
                 "page": gl["page"],

@@ -14,7 +14,7 @@ import sys
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 REPORTS_BASE = REPO / "reports" / "agents"
 REPORTS = REPORTS_BASE / "orchestrator"
 REPORTS.mkdir(parents=True, exist_ok=True)

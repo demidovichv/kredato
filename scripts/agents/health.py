@@ -30,7 +30,7 @@ except ImportError as e:
     print(f"Missing dep: {e}. Run: pip install requests")
     sys.exit(2)
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 REPORTS = REPO / "reports" / "agents" / "health"
 REPORTS.mkdir(parents=True, exist_ok=True)
 
@@ -119,9 +119,10 @@ def check_robots():
         return
     text = r.text
     blocked_main = any(
-        line.strip().lower().startswith("disallow:") and p in line.lower()
+        line.strip().lower().startswith("disallow:") and
+        any(line.lower().startswith(f"disallow: {p}") or line.lower().startswith(f"disallow:{p}")
+            for p in ("/fin/", "/strah/", "/earning/", "/privacy.html", "/subscribe.html"))
         for line in text.splitlines()
-        for p in ("/fin/", "/strah/", "/earning/", "/privacy", "/subscribe")
     )
     check(
         "robots_txt",

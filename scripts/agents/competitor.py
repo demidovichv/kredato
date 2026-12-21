@@ -21,7 +21,7 @@ except ImportError as e:
     print(f"Missing dep: {e}. Run: pip install requests beautifulsoup4")
     sys.exit(2)
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 REPORTS = REPO / "reports" / "agents" / "competitor"
 REPORTS.mkdir(parents=True, exist_ok=True)
 

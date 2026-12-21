@@ -314,7 +314,7 @@ jobs:
 
       - name: Run email agent
         id: email_agent
-        run: python scripts/agents/email.py
+        run: python scripts/agents/email_marketing.py
 
       - name: Commit email report
         env:
