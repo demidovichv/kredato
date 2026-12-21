@@ -170,7 +170,7 @@ jobs:
 
       - name: Run competitor monitor agent
         id: competitor_agent
-        run: python scripts/agents/competitor.py
+        run: python scripts/agents/competitor.py --fix
 
       - name: Commit competitor report
         env:
@@ -180,13 +180,13 @@ jobs:
           git config user.email "bot@kredato.com"
           git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/demidovichv/kredato.git
 
-          git add reports/agents/competitor/
+          git add reports/agents/competitor/ content/drafts/
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
           fi
 
-          git commit -m "chore: competitor agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git commit -m "chore: competitor agent auto-fix $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
 
