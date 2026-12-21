@@ -10,6 +10,7 @@
 Если NVIDIA_API_KEY есть в окружении — генерирует через NIM (nemotron).
 Если ключа нет — пишет шаблонные черновики без ИИ.
 """
+import argparse
 import json
 import os
 import re
@@ -307,6 +308,97 @@ status: draft
     return fname
 
 
+def load_latest_legal_report() -> dict | None:
+    """Берёт последний отчёт юриста, чтобы проверить, прошли ли проверку правовые элементы."""
+    legal_dir = REPORTS.parent / "legal"
+    if not legal_dir.exists():
+        return None
+    files = sorted(legal_dir.glob("legal_*.json"))
+    if not files:
+        return None
+    latest = files[-1]
+    try:
+        return json.loads(latest.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def is_legal_ok() -> bool:
+    """Проверяет, прошёл ли последний отчёт юриста со статусом OK."""
+    report = load_latest_legal_report()
+    if not report:
+        return False
+    return report.get("overall") == "ok"
+
+
+def publish_draft_to_site(draft: dict, content: str) -> bool:
+    """Публикует одобренный черновик на сайт как HTML-страницу."""
+    slug = re.sub(r"[^\w\s-]", "", draft["title"]).strip().lower()
+    slug = re.sub(r"[-\s]+", "-", slug)
+    category = draft.get("category", "fin")
+
+    target_dir = SITE / category / slug
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target_file = target_dir / "index.html"
+
+    title = draft.get("title", "")
+    desc = draft.get("description", "")
+    keywords = draft.get("keywords", "")
+    affiliate_link = draft.get("affiliate_link", "")
+    canonical_url = f"https://kredato.com/{category}/{slug}/"
+
+    html = f"""<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content="{desc}">
+<link rel="canonical" href="{canonical_url}">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{desc}">
+<link rel="stylesheet" href="../../../assets/css/style.css?v=10">
+<script src="../../../assets/js/site.js" defer></script>
+<script src="../../../assets/js/analytics.js" defer></script>
+<script src="../../../assets/js/consent.js" defer></script>
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <div class="logo">Kred<span>ato</span> · Финансы</div>
+    <nav><a href="../../../">Хаб</a> <a href="../../../fin/">Финансы</a> <a href="../../../strah/">Страхование</a> <a href="../../../earning/">Заработок</a> <a href="../../../privacy.html">ПДн</a></nav>
+  </div>
+</header>
+<section class="hero">
+  <div class="wrap">
+    <h1>{title}</h1>
+    <p class="lead">{desc}</p>
+  </div>
+</section>
+<main class="prose">
+<div class="callout ok">
+<strong>Коротко:</strong> {desc}
+</div>
+{content}
+<div class="callout warn">
+<strong>Важно:</strong> материалы носят информационный характер и не являются финансовой рекомендацией.
+</div>
+</main>
+<footer class="site">
+<div class="wrap">
+<div class="disclaimer">
+<p>© 2026 Kredato. Материалы носят информационный характер и не являются финансовой рекомендацией.</p>
+<p><a href="../../../privacy.html">Политика ПДн</a> · <a href="../../../">Главная</a></p>
+</div>
+</div>
+</footer>
+</body>
+</html>"""
+
+    target_file.write_text(html, encoding="utf-8")
+    return True
+
+
 def write_report(results: dict):
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     fname = REPORTS / f"copywriter_{ts}.json"
@@ -315,9 +407,25 @@ def write_report(results: dict):
 
 
 def main() -> int:
-    log(f"=== Копирайтер kredato.com started: {datetime.now(timezone.utc).isoformat()} ===")
+    parser = argparse.ArgumentParser(description="Копирайтер kredato.com")
+    parser.add_argument("--fix", action="store_true", help="Публиковать одобренные черновики на сайт после проверки юриста")
+    args = parser.parse_args()
+
+    results = {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "fix_mode": args.fix,
+        "existing_articles": 0,
+        "ideas_generated": 0,
+        "drafts_written": [],
+        "drafts_published": [],
+        "ai_used": bool(NVIDIA_API_KEY),
+        "overall": "ok",
+    }
+    mode_text = "с автопубликацией" if args.fix else "только черновики"
+    log(f"=== Копирайтер kredato.com started: {results['checked_at']} ({mode_text}) ===")
 
     existing = scan_existing_content()
+    results["existing_articles"] = len(existing)
     log(f"Найдено существующих статей: {len(existing)}")
 
     seo = load_latest_seo_report()
@@ -328,7 +436,6 @@ def main() -> int:
 
     ai_text = nvidia_generate(prompt, system)
     if ai_text:
-        # Пытаемся извлечь идеи из ответа ИИ (простой парсинг по блокам)
         blocks = re.split(r"\n\s*\n", ai_text.strip())
         for block in blocks:
             if re.search(r"^(1\.|2\.|3\.|4\.|5\.)", block.strip()):
@@ -346,7 +453,14 @@ def main() -> int:
     else:
         log(f"ИИ сгенерировал идей: {len(ideas)} шт.")
 
+    results["ideas_generated"] = len(ideas)
     drafts_written = []
+    drafts_published = []
+
+    legal_ok = is_legal_ok() if args.fix else False
+    if args.fix and not legal_ok:
+        log("Юрист ещё не подтвердил правовую чистоту сайта — публикация черновиков отложена")
+
     for idea in ideas:
         article_prompt = generate_article_prompt(idea)
         ai_article = nvidia_generate(article_prompt, system)
@@ -361,16 +475,18 @@ def main() -> int:
         fname = write_draft(idea, content)
         drafts_written.append({"title": idea["title"], "file": str(fname.relative_to(REPO))})
 
-    results = {
-        "checked_at": datetime.now(timezone.utc).isoformat(),
-        "existing_articles": len(existing),
-        "ideas_generated": len(ideas),
-        "drafts_written": drafts_written,
-        "ai_used": bool(NVIDIA_API_KEY),
-        "overall": "ok",
-    }
+        # Публикуем на сайт, если --fix и юрист одобрил
+        if args.fix and legal_ok:
+            if publish_draft_to_site(idea, content):
+                drafts_published.append({"title": idea["title"], "category": idea.get("category", "fin")})
+                log(f"  -> ОПУБЛИКОВАНО на сайт: {idea['title'][:60]}...")
 
-    log(f"=== Итог: идей {len(ideas)}, черновиков {len(drafts_written)} ===")
+    results["drafts_written"] = drafts_written
+    results["drafts_published"] = drafts_published
+    results["ai_used"] = bool(NVIDIA_API_KEY)
+    results["overall"] = "ok"
+
+    log(f"=== Итог: идей {len(ideas)}, черновиков {len(drafts_written)}, опубликовано {len(drafts_published)} ===")
     write_report(results)
     return 0
 
