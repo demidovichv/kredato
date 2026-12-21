@@ -425,3 +425,47 @@ jobs:
           git commit -m "chore: legal agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
+
+  # === Job: Агент оркестрант ===
+  orchestrator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    schedule:
+      - cron: "0 * * * *"  # каждый час
+    workflow_dispatch:
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run orchestrator agent
+        id: orchestrator_agent
+        run: python scripts/agents/orchestrator.py
+
+      - name: Commit orchestrator report
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+        run: |
+          git config user.name "kredato-bot"
+          git config user.email "bot@kredato.com"
+          git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/demidovichv/kredato.git
+
+          git add reports/agents/orchestrator/
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m "chore: orchestrator agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git pull --rebase origin HEAD:master || true
+          git push origin HEAD:master
