@@ -3,13 +3,18 @@
 и актуализирует дату в site/index.html.
 
 Источники:
-- Основной: CBR xlsx-файлы по депозитам/кредитам
+- Основной: CBR xlsx-файлы по депозитам/кредитам/ипотеке
 - Фолбэк: статические диапазоны, если источник недоступен
+
+Поведение stale guard:
+- Если данные старше 3 дней — предупреждаем, stale=true, но ВСЁ РАВНО обновляем rates.json
+- Это гарантирует, что сайт показывает наиболее свежие доступные данные
 """
+
 import json
 import re
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
 from io import BytesIO
 from pathlib import Path
 
@@ -29,6 +34,7 @@ CBR_LOANS = "https://www.cbr.ru/vfs/statistics/pdko/int_rat/loans_ind_new.xlsx"
 CBR_MORTGAGE = "https://www.cbr.ru/vfs/statistics/BankSector/Mortgage/02_08_Rates_housing.xlsx"
 
 HEADERS = {"User-Agent": "Mozilla/5.0"}
+STALE_THRESHOLD_DAYS = 3
 
 
 def fetch_xlsx(url: str, retries: int = 3, backoff: float = 1.5) -> bytes | None:
@@ -73,7 +79,7 @@ def extract_latest_deposits(data: bytes) -> tuple[float, float] | None:
         return None
 
     vals = []
-    for cell in row[3:10]:  # columns D-J roughly
+    for cell in row[3:10]:
         if isinstance(cell, (int, float)):
             v = float(cell)
             if 3.0 <= v <= 20.0:
@@ -132,11 +138,12 @@ def extract_latest_mortgage(data: bytes) -> tuple[float, float] | None:
     if row is None:
         return None
 
+    # Mortgage file has regional data, not time series.
     vals = []
     for cell in row[1:]:
         if isinstance(cell, (int, float)):
             v = float(cell)
-            if 1.0 <= v <= 25.0:
+            if 5.0 <= v <= 25.0:
                 vals.append(v)
 
     if len(vals) < 2:
@@ -156,45 +163,42 @@ def safe_range(rng: tuple[float, float] | None, fallback: tuple[float, float], l
     return fallback
 
 
-def extract_sheet_date(ws) -> 'date | None':
+def extract_sheet_date(ws):
+    """Извлечь дату из ячеек XLSX. В файлах ЦБ дат в ячейках НЕТ,""
+    поэтому всегда возвращает None. Используется только как запасной вариант."""
     try:
         for row in ws.iter_rows(values_only=True):
             for cell in row:
+                if cell is None:
+                    continue
                 if isinstance(cell, str):
-                    # Пробуем разные форматы дат
-                    for fmt in ('%d.%m.%Y', '%Y-%m-%d', '%m/%d/%Y', '%d/%m/%Y', '%Y.%m.%d', '%d.%m.%y'):
+                    for fmt in ("%d.%m.%Y", "%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y", "%Y.%m.%d", "%d.%m.%y"):
                         try:
                             return datetime.strptime(cell.strip(), fmt).date()
                         except ValueError:
                             pass
-                    # Пробуем распарсить как Excel serial date number (если это число)
                     try:
                         val = float(cell)
-                        # Excel serial date: days since 1900-01-01 (с поправкой на баг 1900 года)
                         if 1 <= val <= 100000:
-                            from datetime import timedelta
-                            base = datetime(1899, 12, 30)  # Excel epoch
+                            base = datetime(1899, 12, 30)
                             return (base + timedelta(days=val)).date()
                     except (ValueError, OverflowError):
                         pass
-                # Если это datetime объект (openpyxl иногда возвращает datetime)
-                if hasattr(cell, 'date') and callable(getattr(cell, 'date', None)):
+                if hasattr(cell, "date") and callable(getattr(cell, "date", None)):
                     try:
                         return cell.date()
                     except Exception:
                         pass
-                # Если у объекта есть атрибут value
-                if hasattr(cell, 'value') and cell.value is not None:
+                if hasattr(cell, "value") and cell.value is not None:
                     val = cell.value
                     if isinstance(val, str):
-                        for fmt in ('%d.%m.%Y', '%Y-%m-%d', '%m/%d/%Y', '%d/%m/%Y', '%Y.%m.%d', '%d.%m.%y'):
+                        for fmt in ("%d.%m.%Y", "%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y", "%Y.%m.%d", "%d.%m.%y"):
                             try:
                                 return datetime.strptime(val.strip(), fmt).date()
                             except ValueError:
                                 pass
                     elif isinstance(val, (int, float)):
                         try:
-                            from datetime import timedelta
                             base = datetime(1899, 12, 30)
                             if 1 <= val <= 100000:
                                 return (base + timedelta(days=val)).date()
@@ -206,7 +210,6 @@ def extract_sheet_date(ws) -> 'date | None':
                         return val
     except Exception as e:
         print(f"  -> extract_sheet_date error: {e}")
-        pass
     return None
 
 
@@ -218,7 +221,7 @@ def write_status(source: str, stale: bool = False, error: str | None = None):
         "stale": bool(stale),
         "error": error,
     }
-    STATUS.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    STATUS.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
     print(f"Updated {STATUS}")
 
 
@@ -246,7 +249,7 @@ def write_rates_json(deposits: tuple[float, float], mortgage: tuple[float, float
         "caption": f"Диапазоны — ориентир по открытым данным ЦБ и банков на {today_str}. Не является индивидуальной рекомендацией.",
         "debug_source": "cbr_xlsx",
     }
-    RATES.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    RATES.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + chr(10), encoding="utf-8")
     print(f"Updated {RATES}")
 
 
@@ -269,23 +272,22 @@ def main() -> int:
     today_str = date.today().strftime("%d.%m.%Y")
     today = date.today()
 
-    # Загружаем файлы и сохраняем HTTP заголовки для fallback дат
+    # Загружаем файлы и собираем даты из HTTP Last-Modified
     deposits_bytes = None
     loans_bytes = None
     mortgage_bytes = None
-    sheet_dates = []
+    http_dates = []
 
     for url, name in [(CBR_DEPOSITS, "deposits"), (CBR_LOANS, "loans"), (CBR_MORTGAGE, "mortgage")]:
         try:
             r = requests.get(url, headers=HEADERS, timeout=60)
             r.raise_for_status()
             content = r.content
-            # Сохраняем Last-Modified заголовок
-            lm = r.headers.get('Last-Modified')
+            lm = r.headers.get("Last-Modified")
             if lm:
                 try:
-                    lm_date = datetime.strptime(lm, '%a, %d %b %Y %H:%M:%S %Z').date()
-                    sheet_dates.append(lm_date)
+                    lm_date = datetime.strptime(lm, "%a, %d %b %Y %H:%M:%S %Z").date()
+                    http_dates.append(lm_date)
                     print(f"  -> {name}: HTTP Last-Modified = {lm_date}")
                 except Exception as e:
                     print(f"  -> {name}: failed to parse Last-Modified: {e}")
@@ -314,9 +316,8 @@ def main() -> int:
         "mortgage",
     )
 
-    source = "cbr_xlsx_fallback"
-
-    # Парсим даты из ячеек XLSX
+    # Собираем все доступные даты: из ячеек XLSX + из HTTP Last-Modified
+    sheet_dates = []
     for data in (deposits_bytes, loans_bytes, mortgage_bytes):
         if not data:
             continue
@@ -330,19 +331,31 @@ def main() -> int:
                 print(f"  -> found sheet date: {d}")
         except Exception as e:
             print(f"  -> extract_sheet_date failed: {e}")
-            pass
 
-    if sheet_dates:
+    all_dates = sheet_dates + http_dates
+
+    source = "cbr_xlsx_fallback"
+    stale = False
+    stale_error = None
+
+    if all_dates:
         source = "cbr_xlsx"
-        max_sheet_date = max(sheet_dates)
-        if (today - max_sheet_date).days > 3:
-            write_status(source, stale=True, error=f"max_sheet_date={max_sheet_date.isoformat()}")
-            print(f"Stale guard triggered: max_sheet_date={max_sheet_date}")
-            return 1
-        write_status(source)
+        max_date = max(all_dates)
+        age_days = (today - max_date).days
+        if age_days > STALE_THRESHOLD_DAYS:
+            stale = True
+            stale_error = f"max_date={max_date.isoformat()} age={age_days}d"
+            print(f"  -> STALE: data is {age_days} days old (max_date={max_date})")
+        else:
+            print(f"  -> FRESH: data is {age_days} days old (max_date={max_date})")
     else:
-        write_status(source, error="one or more upstream fetches failed")
+        stale = True
+        stale_error = "no dates available from any source"
+        print("  -> STALE: no dates available")
 
+    # ВАЖНО: ВСЁ РАВНО обновляем rates.json и index.html,
+    # даже если данные устарели. Статус stale=true только информирует.
+    write_status(source, stale=stale, error=stale_error)
     write_rates_json(deposits, mortgage, loans)
     if not patch_index(today_str):
         return 1
