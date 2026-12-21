@@ -406,7 +406,7 @@ jobs:
 
       - name: Run legal agent
         id: legal_agent
-        run: python scripts/agents/legal.py
+        run: python scripts/agents/legal.py --fix
 
       - name: Commit legal report
         env:
@@ -416,13 +416,13 @@ jobs:
           git config user.email "bot@kredato.com"
           git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/demidovichv/kredato.git
 
-          git add reports/agents/legal/
+          git add reports/agents/legal/ site/
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
           fi
 
-          git commit -m "chore: legal agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git commit -m "chore: legal agent auto-fix $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
 
