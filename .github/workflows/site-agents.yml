@@ -122,7 +122,7 @@ jobs:
 
       - name: Run copywriter agent
         id: copywriter_agent
-        run: python scripts/agents/copywriter.py
+        run: python scripts/agents/copywriter.py --fix
 
       - name: Commit copywriter drafts
         env:
@@ -132,13 +132,13 @@ jobs:
           git config user.email "bot@kredato.com"
           git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/demidovichv/kredato.git
 
-          git add content/drafts/ reports/agents/copywriter/
+          git add content/drafts/ reports/agents/copywriter/ site/
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
           fi
 
-          git commit -m "chore: copywriter agent drafts $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git commit -m "chore: copywriter agent auto-publish $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
 
