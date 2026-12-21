@@ -71,7 +71,7 @@ def check_disclaimer():
     found = False
     for html_file in SITE.rglob("*.html"):
         content = read_file_safe(html_file)
-        if "не является финансовой рекомендацией" in content:
+        if "не является финансовой рекомендацией" in content or "не являются финансовой рекомендацией" in content:
             found = True
             break
 
