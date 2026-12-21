@@ -11,6 +11,7 @@
 Результат пишет в reports/agents/seo/ с отметкой времени.
 НЕ вносит изменений в код сайта — только мониторит и пишет отчёт.
 """
+import argparse
 import json
 import re
 import sys
@@ -36,8 +37,10 @@ TIMEOUT = 30
 results = {
     "checked_at": datetime.now(timezone.utc).isoformat(),
     "site": "https://kredato.com",
+    "fix_mode": False,
     "checks": {},
     "pages": {},
+    "fixes_applied": [],
     "competitors": {},
     "indexing": {},
     "errors": [],
@@ -69,6 +72,18 @@ def fetch(url: str):
         return r
     except Exception as e:
         return None
+
+
+def canonical_url_for_path(rel_path: str) -> str:
+    """Формирует канонический URL дляrelPath."""
+    p = rel_path.replace("\\", "/")
+    if p.endswith("/index.html"):
+        p = p[:-len("index.html")]
+    elif p.endswith(".html"):
+        p = p[:-len(".html")]
+    if not p.endswith("/"):
+        p += "/"
+    return f"https://kredato.com/{p}"
 
 
 def analyze_html_file(path: Path) -> dict:
@@ -129,7 +144,117 @@ def analyze_html_file(path: Path) -> dict:
     }
 
 
-def analyze_local_pages():
+def fix_html_file(path: Path) -> list[str]:
+    """Автоисправляет отсутствующие SEO-теги в HTML-файле.
+
+    Возвращает список применённых исправлений.
+    """
+    fixes = []
+    try:
+        content = path.read_text(encoding="utf-8")
+    except Exception as e:
+        return [f"Ошибка чтения: {e}"]
+
+    soup = BeautifulSoup(content, "html.parser")
+    head = soup.find("head")
+    if not head:
+        return ["Нет тега <head>, исправление невозможно"]
+
+    rel_path = str(path.relative_to(SITE))
+    canonical_url = canonical_url_for_path(rel_path)
+
+    title_tag = soup.find("title")
+    title_text = title_tag.get_text(strip=True) if title_tag else ""
+
+    meta_desc = soup.find("meta", attrs={"name": "description"})
+    desc_text = meta_desc.get("content", "") if meta_desc else ""
+
+    canonical_tag = soup.find("link", attrs={"rel": "canonical"})
+    canonical_href = canonical_tag.get("href", "") if canonical_tag else ""
+
+    h1_tag = soup.find("h1")
+    h1_text = h1_tag.get_text(strip=True) if h1_tag else ""
+
+    og_title_tag = soup.find("meta", attrs={"property": "og:title"})
+    og_title_text = og_title_tag.get("content", "") if og_title_tag else ""
+
+    og_desc_tag = soup.find("meta", attrs={"property": "og:description"})
+    og_desc_text = og_desc_tag.get("content", "") if og_desc_tag else ""
+
+    if not title_text and h1_text:
+        title_text = h1_text
+    if not title_text:
+        title_text = path.stem.replace("-", " ").title()
+
+    if not desc_text:
+        first_p = soup.find("p")
+        if first_p:
+            desc_text = first_p.get_text(strip=True)[:160]
+        if not desc_text:
+            desc_text = f"Страница {title_text} на сайте kredato.com"
+
+    if not h1_text and title_text:
+        h1_text = title_text
+
+    if not title_tag:
+        new_title = soup.new_tag("title")
+        new_title.string = title_text
+        head.insert(0, new_title)
+        fixes.append(f"Добавлен <title>: {title_text}")
+    elif not title_text.strip():
+        title_tag.string = title_text
+        fixes.append(f"Заполнен <title>: {title_text}")
+
+    if not meta_desc:
+        new_desc = soup.new_tag("meta", attrs={"name": "description", "content": desc_text})
+        head.append(new_desc)
+        fixes.append(f"Добавлен meta description: {desc_text[:60]}...")
+    elif not desc_text.strip():
+        meta_desc["content"] = desc_text
+        fixes.append(f"Заполнен meta description: {desc_text[:60]}...")
+
+    if not canonical_tag:
+        new_canonical = soup.new_tag("link", attrs={"rel": "canonical", "href": canonical_url})
+        head.append(new_canonical)
+        fixes.append(f"Добавлен canonical: {canonical_url}")
+    elif not canonical_href.strip():
+        canonical_tag["href"] = canonical_url
+        fixes.append(f"Заполнен canonical: {canonical_url}")
+
+    if not og_title_tag:
+        new_og_title = soup.new_tag("meta", attrs={"property": "og:title", "content": title_text})
+        head.append(new_og_title)
+        fixes.append(f"Добавлен og:title: {title_text}")
+    elif not og_title_text.strip():
+        og_title_tag["content"] = title_text
+        fixes.append(f"Заполнен og:title: {title_text}")
+
+    if not og_desc_tag:
+        new_og_desc = soup.new_tag("meta", attrs={"property": "og:description", "content": desc_text})
+        head.append(new_og_desc)
+        fixes.append(f"Добавлен og:description: {desc_text[:60]}...")
+    elif not og_desc_text.strip():
+        og_desc_tag["content"] = desc_text
+        fixes.append(f"Заполнен og:description: {desc_text[:60]}...")
+
+    if not h1_tag and title_text:
+        new_h1 = soup.new_tag("h1")
+        new_h1.string = title_text
+        body = soup.find("body")
+        if body:
+            body.insert(0, new_h1)
+            fixes.append(f"Добавлен <h1>: {title_text}")
+
+    if fixes:
+        new_content = str(soup)
+        if content.startswith("<!DOCTYPE") and not new_content.startswith("<!DOCTYPE"):
+            new_content = "<!DOCTYPE html>\n" + new_content
+        path.write_text(new_content, encoding="utf-8")
+
+    return fixes
+
+
+def analyze_local_pages(fix_mode: bool = False):
     """Analyze all HTML files in site/."""
     html_files = list(SITE.rglob("*.html"))
     log(f"Найдено HTML-файлов: {len(html_files)}")
@@ -141,12 +266,12 @@ def analyze_local_pages():
         # Пропускаем служебный файл подтверждения Google Search Console
         if rel.lower().startswith("google"):
             continue
-        rel_str = rel
+
         result = analyze_html_file(html_file)
-        results["pages"][rel_str] = result
+        results["pages"][rel] = result
 
         if "error" in result:
-            check(f"SEO: {rel_str}", False, "Ошибка чтения", result["error"])
+            check(f"SEO: {rel}", False, "Ошибка чтения", result["error"])
             results["overall"] = "fail"
             continue
 
@@ -165,9 +290,39 @@ def analyze_local_pages():
             issues.append("нет og:title")
 
         ok = len(issues) == 0
-        check(f"SEO: {rel_str}", ok, "; ".join(issues) if issues else "все основные поля заполнены", "; ".join(issues) if issues else None)
+        check(f"SEO: {rel}", ok, "; ".join(issues) if issues else "все основные поля заполнены", "; ".join(issues) if issues else None)
         if not ok:
             results["overall"] = "fail"
+
+        # Автоисправление
+        if fix_mode and not ok:
+            fixes = fix_html_file(html_file)
+            if fixes:
+                results["fixes_applied"].append({
+                    "file": rel,
+                    "fixes": fixes,
+                })
+                log(f"  -> ИСПРАВЛЕНО {rel}: {', '.join(fixes)}")
+
+                # Переанализируем после исправления
+                result2 = analyze_html_file(html_file)
+                results["pages"][rel] = result2
+                issues2 = []
+                if not result2["title"]:
+                    issues2.append("пустой title")
+                if not result2["meta_description"]:
+                    issues2.append("пустой meta description")
+                if not result2["canonical"]:
+                    issues2.append("нет canonical")
+                if not result2["h1"]:
+                    issues2.append("пустой h1")
+                if not result2["og_title"]:
+                    issues2.append("нет og:title")
+                ok2 = len(issues2) == 0
+                if ok2:
+                    log(f"  -> ГОТОВО {rel}: все поля заполнены после исправления")
+                else:
+                    log(f"  -> ОСТАЛОСЬ {rel}: {'; '.join(issues2)}")
 
 
 def check_indexing():
@@ -239,11 +394,17 @@ def write_report():
 
 
 def main() -> int:
-    log(f"=== SEO-аналитик kredato.com started: {results['checked_at']} ===")
-    analyze_local_pages()
+    parser = argparse.ArgumentParser(description="SEO-аналитик kredato.com")
+    parser.add_argument("--fix", action="store_true", help="Автоисправить отсутствующие SEO-теги")
+    args = parser.parse_args()
+
+    results["fix_mode"] = args.fix
+    mode_text = "с автоисправлением" if args.fix else "только анализ"
+    log(f"=== SEO-аналитик kredato.com started: {results['checked_at']} ({mode_text}) ===")
+    analyze_local_pages(fix_mode=args.fix)
     check_indexing()
     check_competitors()
-    log(f"=== Итог: {results['overall'].upper()} ===")
+    log(f"=== Итог: {results['overall'].upper()}, исправлено страниц: {len(results['fixes_applied'])} ===")
     write_report()
     return 0 if results["overall"] == "ok" else 1
 
