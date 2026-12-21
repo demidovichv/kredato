@@ -285,3 +285,51 @@ jobs:
           git commit -m "chore: smm agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
+
+  # === Job: Агент Email-маркетинга ===
+  email:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    schedule:
+      - cron: "0 15 * * 4"  # чт 15:00 UTC = 18:00 MSK
+    workflow_dispatch:
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --quiet beautifulsoup4
+
+      - name: Run email agent
+        id: email_agent
+        run: python scripts/agents/email.py
+
+      - name: Commit email report
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+        run: |
+          git config user.name "kredato-bot"
+          git config user.email "bot@kredato.com"
+          git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/demidovichv/kredato.git
+
+          git add reports/agents/email/
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m "chore: email agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git pull --rebase origin HEAD:master || true
+          git push origin HEAD:master
