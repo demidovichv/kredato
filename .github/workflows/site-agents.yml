@@ -75,7 +75,7 @@ jobs:
 
       - name: Run SEO agent
         id: seo_agent
-        run: python scripts/agents/seo.py
+        run: python scripts/agents/seo.py --fix
 
       - name: Commit SEO report
         env:
@@ -85,13 +85,13 @@ jobs:
           git config user.email "bot@kredato.com"
           git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/demidovichv/kredato.git
 
-          git add reports/agents/seo/
+          git add reports/agents/seo/ site/
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
           fi
 
-          git commit -m "chore: seo agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git commit -m "chore: seo agent auto-fix $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
 
