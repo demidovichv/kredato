@@ -142,6 +142,8 @@ def analyze_all_pages():
     log(f"Проверено HTML-файлов: {len(html_files)}")
 
     for html_file in html_files:
+        if not html_file.is_file():
+            continue
         analyze_html_file(html_file)
 
 

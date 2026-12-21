@@ -135,7 +135,13 @@ def analyze_local_pages():
     log(f"Найдено HTML-файлов: {len(html_files)}")
 
     for html_file in html_files:
-        rel_str = str(html_file.relative_to(SITE))
+        if not html_file.is_file():
+            continue
+        rel = str(html_file.relative_to(SITE))
+        # Пропускаем служебный файл подтверждения Google Search Console
+        if "google" in rel.lower() and "verification" in rel.lower():
+            continue
+        rel_str = rel
         result = analyze_html_file(html_file)
         results["pages"][rel_str] = result
 
