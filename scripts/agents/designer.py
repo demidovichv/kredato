@@ -144,6 +144,9 @@ def analyze_all_pages():
     for html_file in html_files:
         if not html_file.is_file():
             continue
+        rel = str(html_file.relative_to(SITE))
+        if rel.lower().startswith("google"):
+            continue
         analyze_html_file(html_file)
 
 
