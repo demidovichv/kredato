@@ -381,3 +381,47 @@ jobs:
           git commit -m "chore: affiliate agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
+
+  # === Job: Агент юрист / комплаенс ===
+  legal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    schedule:
+      - cron: "0 8 1 * *"  # 1-е число 08:00 UTC = 11:00 MSK
+    workflow_dispatch:
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run legal agent
+        id: legal_agent
+        run: python scripts/agents/legal.py
+
+      - name: Commit legal report
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+        run: |
+          git config user.name "kredato-bot"
+          git config user.email "bot@kredato.com"
+          git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/demidovichv/kredato.git
+
+          git add reports/agents/legal/
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m "chore: legal agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git pull --rebase origin HEAD:master || true
+          git push origin HEAD:master
