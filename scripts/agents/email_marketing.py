@@ -7,6 +7,7 @@
 Пишет отчёт в reports/agents/email/.
 Реальная отправка требует настроек SMTP/Resend (добавить в GitHub Secrets).
 """
+import argparse
 import json
 import re
 import sys
@@ -21,9 +22,11 @@ REPORTS.mkdir(parents=True, exist_ok=True)
 
 results = {
     "checked_at": datetime.now(timezone.utc).isoformat(),
+    "fix_mode": False,
     "digest_items": [],
     "subscribers": 0,
     "emails_prepared": 0,
+    "emails_sent": 0,
     "smtp_configured": False,
     "resend_configured": False,
     "overall": "ok",
@@ -108,6 +111,69 @@ def prepare_digest(items: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def send_email_smtp(to_email: str, subject: str, body: str) -> dict:
+    """Отправляет письмо через SMTP."""
+    import os
+    import smtplib
+    from email.mime.text import MIMEText
+
+    host = os.getenv("SMTP_HOST")
+    user = os.getenv("SMTP_USER")
+    password = os.getenv("SMTP_PASS")
+    port = int(os.getenv("SMTP_PORT", "587"))
+
+    if not host or not user or not password:
+        return {"ok": False, "error": "SMTP_HOST / SMTP_USER / SMTP_PASS не заданы"}
+
+    try:
+        msg = MIMEText(body, "plain", "utf-8")
+        msg["Subject"] = subject
+        msg["From"] = user
+        msg["To"] = to_email
+
+        with smtplib.SMTP(host, port, timeout=30) as server:
+            server.starttls()
+            server.login(user, password)
+            server.send_message(msg)
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+def send_email_resend(to_email: str, subject: str, body: str) -> dict:
+    """Отправляет письмо через Resend API."""
+    import os
+    import requests
+
+    api_key = os.getenv("RESEND_API_KEY")
+    from_email = os.getenv("RESEND_FROM", "noreply@kredato.com")
+
+    if not api_key:
+        return {"ok": False, "error": "RESEND_API_KEY не задан"}
+
+    try:
+        r = requests.post(
+            "https://api.resend.com/emails",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "from": from_email,
+                "to": [to_email],
+                "subject": subject,
+                "text": body,
+            },
+            timeout=30,
+        )
+        if r.status_code == 200:
+            return {"ok": True}
+        else:
+            return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:200]}"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 def write_report():
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     fname = REPORTS / f"email_{ts}.json"
@@ -117,7 +183,13 @@ def write_report():
 
 
 def main() -> int:
-    log(f"=== Email-маркетинг kredato.com started: {results['checked_at']} ===")
+    parser = argparse.ArgumentParser(description="Email-маркетинг kredato.com")
+    parser.add_argument("--fix", action="store_true", help="Отправлять дайджест по email (SMTP или Resend)")
+    args = parser.parse_args()
+
+    results["fix_mode"] = args.fix
+    mode_text = "с отправкой" if args.fix else "только отчёт"
+    log(f"=== Email-маркетинг kredato.com started: {results['checked_at']} ({mode_text}) ===")
 
     settings = check_email_settings()
     results["smtp_configured"] = settings["smtp"]
@@ -130,13 +202,38 @@ def main() -> int:
     digest = prepare_digest(items)
     log(f"Дайджест подготовлен ({len(digest)} символов)")
 
-    if not settings["smtp"] and not settings["resend"]:
-        log("SMTP/Resend не настроены — дайджест не отправляется, только отчёт")
-    else:
-        results["emails_prepared"] = len(items)
-        log(f"Письма подготовлены к отправке: {len(items)}")
+    results["emails_prepared"] = len(items)
 
-    log(f"=== Итог: материалов {len(items)}, готово к отправке {results['emails_prepared']} ===")
+    if args.fix:
+        if not settings["smtp"] and not settings["resend"]:
+            log("SMTP/Resend не настроены — отправка невозможна, только отчёт")
+        else:
+            import os
+            recipient = os.getenv("EMAIL_RECIPIENT", "")
+            if not recipient:
+                log("EMAIL_RECIPIENT не задан — письма не отправляются, только отчёт")
+            else:
+                subject = f"kredato.com дайджест {datetime.now(timezone.utc).strftime('%d.%m.%Y')}"
+                sent = 0
+                for item in items:
+                    if settings["smtp"]:
+                        r = send_email_smtp(recipient, subject, digest)
+                    else:
+                        r = send_email_resend(recipient, subject, digest)
+                    if r["ok"]:
+                        sent += 1
+                        log(f"  -> ОТПРАВЛЕНО на {recipient}: {item['title'][:50]}...")
+                    else:
+                        log(f"  -> ОШИБКА отправки: {r.get('error', 'неизвестно')}")
+                results["emails_sent"] = sent
+                log(f"Отправлено писем: {sent}")
+    else:
+        if not settings["smtp"] and not settings["resend"]:
+            log("SMTP/Resend не настроены — дайджест не отправляется, только отчёт")
+        else:
+            log(f"Письма подготовлены к отправке: {len(items)}")
+
+    log(f"=== Итог: материалов {len(items)}, подготовлено {results['emails_prepared']}, отправлено {results['emails_sent']} ===")
     write_report()
     return 0
 
