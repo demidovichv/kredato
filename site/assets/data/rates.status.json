@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-21T07:56:02.671769+00:00",
-  "source": "cbr_xlsx",
-  "debug_source": "cbr_xlsx",
-  "stale": true,
-  "error": "max_date=2026-12-08 age=13d"
+  "updated_at": "2026-12-21T14:55:32.170002+00:00",
+  "source": "cbr_currency_fallback",
+  "debug_source": "cbr_currency_fallback",
+  "stale": false,
+  "error": null
 }

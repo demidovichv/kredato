@@ -373,30 +373,56 @@ def main() -> int:
         "mortgage",
     )
 
-    # === ШАГ 2: Резервные источники (только если CBR XLSX полностью недоступен) ===
+    # === ШАГ 2: Резервные источники (если CBR XLSX недоступен ИЛИ данные устарели) ===
     source_label = "cbr_xlsx"
-    all_dates = []
+    all_dates = list(http_dates)  # начинаем с HTTP-дат из CBR XLSX запросов
+    sheet_dates_all = []  # даты из ячеек XLSX
 
-    if not cbr_xlsx_ok:
-        print("  -> CBR XLSX недоступен, пробуем резервные источники...")
+    # Определяем, свежие ли данные из CBR XLSX
+    cbr_xlsx_fresh = False
+    if sheet_dates_all:
+        max_sheet_date = max(sheet_dates_all)
+        sheet_age = (today - max_sheet_date).days
+        if sheet_age <= STALE_THRESHOLD_DAYS:
+            cbr_xlsx_fresh = True
+            print(f"  -> CBR XLSX данные свежие: {max_sheet_date} (возраст {sheet_age} дн.)")
+        else:
+            print(f"  -> CBR XLSX данные УСТАРЕЛИ: {max_sheet_date} (возраст {sheet_age} дн., порог {STALE_THRESHOLD_DAYS} дн.)")
+    elif http_dates:
+        max_http_date = max(http_dates)
+        http_age = (today - max_http_date).days
+        if http_age <= STALE_THRESHOLD_DAYS:
+            cbr_xlsx_fresh = True
+            print(f"  -> CBR XLSX HTTP-заголовок свежий: {max_http_date} (возраст {http_age} дн.)")
+        else:
+            print(f"  -> CBR XLSX HTTP-заголовок УСТАРЕЛ: {max_http_date} (возраст {http_age} дн., порог {STALE_THRESHOLD_DAYS} дн.)")
 
-        # Резерв 1: cbr-xml-daily.ru (курсы валют)
+    # Если CBR XLSX недоступен ИЛИ данные устарели — пробуем резервные источники
+    if not cbr_xlsx_ok or not cbr_xlsx_fresh:
+        if not cbr_xlsx_ok:
+            print("  -> CBR XLSX недоступен, пробуем резервные источники...")
+        else:
+            print("  -> CBR XLSX данные устарели, пробуем резервные источники для более актуальных ставок...")
+
+        # Резерв 1: cbr-xml-daily.ru (курсы валют ЦБ — обычно свежие, обновляются ежедневно)
         curr_data = fetch_json(CBR_CURRENCY_JSON)
         if curr_data:
             curr = parse_cbr_currency(curr_data)
             if curr:
                 print(f"  -> CBR currency: USD={curr[0]}, EUR={curr[1]}")
-                deposits = curr
-                loans = curr
-                mortgage = curr
-                source_label = "cbr_currency_fallback"
+                # Используем резервные данные, если основные устарели или недоступны
+                if not cbr_xlsx_fresh or not deposits_bytes:
+                    deposits = curr
+                    loans = curr
+                    mortgage = curr
+                    source_label = "cbr_currency_fallback"
                 # Дата из ответа сервера
                 try:
                     resp_date = curr_data.get("Date", "")
                     if resp_date:
                         d = datetime.strptime(resp_date[:10], "%Y-%m-%d").date()
                         all_dates.append(d)
-                        print(f"  -> CBR currency date: {d}")
+                        print(f"  -> CBR currency date: {d} (возраст {(today - d).days} дн.)")
                 except Exception:
                     pass
 
@@ -406,13 +432,14 @@ def main() -> int:
             kr = parse_kurs_rublya(kr_data)
             if kr:
                 print(f"  -> kurs-rublya: {fmt(kr[0])}% – {fmt(kr[1])}%")
-                deposits = kr
-                loans = kr
-                mortgage = kr
-                source_label = "kurs_rublya_fallback"
+                # Используем резервные данные, если основные устарели или недоступны
+                if not cbr_xlsx_fresh or not deposits_bytes:
+                    deposits = kr
+                    loans = kr
+                    mortgage = kr
+                    source_label = "kurs_rublya_fallback"
 
-    # Собираем даты из ячеек XLSX + HTTP Last-Modified
-    sheet_dates = []
+    # Собираем даты из ячеек XLSX + HTTP Last-Modified + резервных источников
     for data in (deposits_bytes, loans_bytes, mortgage_bytes):
         if not data:
             continue
@@ -422,31 +449,35 @@ def main() -> int:
             ws = wb.active or wb[wb.sheetnames[0]]
             d = extract_sheet_date(ws)
             if d:
-                sheet_dates.append(d)
+                sheet_dates_all.append(d)
                 print(f"  -> found sheet date: {d}")
         except Exception as e:
             print(f"  -> extract_sheet_date failed: {e}")
 
-    all_dates = sheet_dates + http_dates
+    all_dates = sheet_dates_all + all_dates  # sheet_dates + http_dates + резервные даты
 
     source = "cbr_xlsx_fallback"
     stale = False
     stale_error = None
 
     if all_dates:
-        source = "cbr_xlsx"
         max_date = max(all_dates)
         age_days = (today - max_date).days
+        # Если лучшая доступная дата от резервного источника, помечаем источник соответствующим
+        if source_label != "cbr_xlsx":
+            source = source_label
+        else:
+            source = "cbr_xlsx"
         if age_days > STALE_THRESHOLD_DAYS:
             stale = True
             stale_error = f"max_date={max_date.isoformat()} age={age_days}d"
-            print(f"  -> STALE: data is {age_days} days old (max_date={max_date})")
+            print(f"  -> STALE: лучшая доступная дата {max_date}, возраст {age_days} дн. (источник: {source_label})")
         else:
-            print(f"  -> FRESH: data is {age_days} days old (max_date={max_date})")
+            print(f"  -> FRESH: данные актуальны, дата {max_date}, возраст {age_days} дн. (источник: {source_label})")
     else:
         stale = True
         stale_error = "no dates available from any source"
-        print("  -> STALE: no dates available")
+        print("  -> STALE: нет дат ни из одного источника")
 
     # ВАЖНО: ВСЁ РАВНО обновляем rates.json и index.html,
     # даже если данные устарели или используются резервные источники.
