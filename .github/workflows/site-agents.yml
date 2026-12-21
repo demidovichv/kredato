@@ -266,7 +266,12 @@ jobs:
 
       - name: Run SMM agent
         id: smm_agent
-        run: python scripts/agents/smm.py
+        run: python scripts/agents/smm.py --fix
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VK_SERVICE_TOKEN: ${{ secrets.VK_SERVICE_TOKEN }}
+          VK_GROUP_ID: ${{ secrets.VK_GROUP_ID }}
 
       - name: Commit SMM report
         env:
@@ -282,7 +287,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore: smm agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git commit -m "chore: smm agent auto-publish $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
 
