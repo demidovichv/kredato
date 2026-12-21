@@ -12,6 +12,7 @@
 Результат пишет в reports/agents/designer/ — готовит правки CSS/HTML для утверждения.
 НЕ вносит изменений в код сайта — только мониторит и пишет отчёт.
 """
+import argparse
 import json
 import re
 import sys
@@ -34,8 +35,10 @@ DARK_BG = "#0f1420"
 
 results = {
     "checked_at": datetime.now(timezone.utc).isoformat(),
+    "fix_mode": False,
     "pages": {},
     "global_css": {},
+    "fixes_applied": [],
     "issues": [],
     "recommendations": [],
     "overall": "ok",
@@ -136,8 +139,8 @@ def analyze_html_file(path: Path):
     results["pages"][rel] = page_result
 
 
-def analyze_all_pages():
-    """Проверяет все HTML-файлы."""
+def analyze_all_pages(fix_mode: bool = False):
+    """Проверяет все HTML-файлы. При fix_mode исправляет найденные проблемы."""
     html_files = list(SITE.rglob("*.html"))
     log(f"Проверено HTML-файлов: {len(html_files)}")
 
@@ -147,7 +150,126 @@ def analyze_all_pages():
         rel = str(html_file.relative_to(SITE))
         if rel.lower().startswith("google"):
             continue
+
+        # Сначала анализируем
         analyze_html_file(html_file)
+
+        # Затем исправляем, если нужно
+        if fix_mode:
+            fixed_any = False
+
+            # Проверяем viewport
+            try:
+                content = html_file.read_text(encoding="utf-8")
+            except Exception:
+                continue
+            if 'name="viewport"' not in content:
+                if fix_viewport(html_file):
+                    fixed_any = True
+                    results["fixes_applied"].append({
+                        "file": rel,
+                        "fix": "viewport",
+                        "detail": "Добавлен meta viewport"
+                    })
+                    log(f"  -> ИСПРАВЛЕНО {rel}: добавлен viewport")
+
+            # Проверяем H1
+            soup = BeautifulSoup(content, "html.parser")
+            if not soup.find("h1"):
+                if fix_h1(html_file):
+                    fixed_any = True
+                    title = soup.find("title")
+                    title_text = title.get_text(strip=True) if title else "Kredato"
+                    results["fixes_applied"].append({
+                        "file": rel,
+                        "fix": "h1",
+                        "detail": f"Добавлен H1: {title_text}"
+                    })
+                    log(f"  -> ИСПРАВЛЕНО {rel}: добавлен H1")
+
+            if not fixed_any:
+                log(f"  -> {rel}: всё в порядке")
+
+
+def fix_viewport(path: Path) -> bool:
+    """Добавляет viewport meta-тег на страницу, если его нет."""
+    try:
+        content = path.read_text(encoding="utf-8")
+    except Exception:
+        return False
+
+    if 'name="viewport"' in content:
+        return False
+
+    soup = BeautifulSoup(content, "html.parser")
+    head = soup.find("head")
+    if not head:
+        return False
+
+    viewport = soup.new_tag("meta", attrs={"name": "viewport", "content": "width=device-width, initial-scale=1"})
+    head.insert(0, viewport)
+
+    new_content = str(soup)
+    if content.startswith("<!DOCTYPE") and not new_content.startswith("<!DOCTYPE"):
+        new_content = "<!DOCTYPE html>\n" + new_content
+
+    path.write_text(new_content, encoding="utf-8")
+    return True
+
+
+def fix_h1(path: Path) -> bool:
+    """Добавляет H1 заголовок на страницу, если его нет."""
+    try:
+        content = path.read_text(encoding="utf-8")
+    except Exception:
+        return False
+
+    soup = BeautifulSoup(content, "html.parser")
+    if soup.find("h1"):
+        return False
+
+    title = soup.find("title")
+    title_text = title.get_text(strip=True) if title else "Kredato"
+
+    new_h1 = soup.new_tag("h1")
+    new_h1.string = title_text
+
+    body = soup.find("body")
+    if body:
+        body.insert(0, new_h1)
+    else:
+        head = soup.find("head")
+        if head:
+            head.append(new_h1)
+
+    new_content = str(soup)
+    if content.startswith("<!DOCTYPE") and not new_content.startswith("<!DOCTYPE"):
+        new_content = "<!DOCTYPE html>\n" + new_content
+
+    path.write_text(new_content, encoding="utf-8")
+    return True
+
+
+def fix_accent_css() -> bool:
+    """Добавляет акцентный цвет в CSS, если его нет."""
+    css_files = list(SITE.rglob("*.css"))
+    if not css_files:
+        return False
+
+    css_file = css_files[0]
+    try:
+        content = css_file.read_text(encoding="utf-8")
+    except Exception:
+        return False
+
+    if ACCENT_COLOR.lower() in content.lower():
+        return False
+
+    accent_rule = f"\n/* Добавлено агентом дизайнера */\n.accent {{ color: {ACCENT_COLOR}; }}\n.btn-primary {{ background: {ACCENT_COLOR}; }}\n"
+
+    new_content = content.rstrip() + accent_rule
+    css_file.write_text(new_content, encoding="utf-8")
+    return True
 
 
 def write_report():
@@ -159,11 +281,28 @@ def write_report():
 
 
 def main() -> int:
-    log(f"=== Дизайнер kredato.com started: {results['checked_at']} ===")
+    parser = argparse.ArgumentParser(description="Дизайнер kredato.com")
+    parser.add_argument("--fix", action="store_true", help="Автоисправить проблемы дизайна (viewport, H1, акцент)")
+    args = parser.parse_args()
+
+    results["fix_mode"] = args.fix
+    mode_text = "с автоисправлением" if args.fix else "только анализ"
+    log(f"=== Дизайнер kredato.com started: {results['checked_at']} ({mode_text}) ===")
     css = read_css()
     analyze_global_css(css)
-    analyze_all_pages()
-    log(f"=== Итог: {results['overall'].upper()}, проблем: {len(results['issues'])}, рекомендаций: {len(results['recommendations'])} ===")
+    analyze_all_pages(fix_mode=args.fix)
+
+    # Исправляем акцент в CSS
+    if args.fix:
+        if fix_accent_css():
+            results["fixes_applied"].append({
+                "file": "global CSS",
+                "fix": "accent_color",
+                "detail": f"Добавлен акцент {ACCENT_COLOR}"
+            })
+            log(f"  -> ИСПРАВЛЕНО CSS: добавлен акцент {ACCENT_COLOR}")
+
+    log(f"=== Итог: {results['overall'].upper()}, проблем: {len(results['issues'])}, исправлено: {len(results['fixes_applied'])} ===")
     write_report()
     return 0 if results["overall"] == "ok" else 1
 
