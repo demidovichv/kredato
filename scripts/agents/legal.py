@@ -84,7 +84,14 @@ def check_disclaimer():
 
 def check_double_opt_in():
     """Проверяет страницы подписки на наличие согласия на обработку ПДн."""
-    subscribe_files = list(SITE.rglob("*subscribe*")) + list(SITE.rglob("*подписка*"))
+    subscribe_files = []
+    for html_file in SITE.rglob("*.html"):
+        if not html_file.is_file():
+            continue
+        rel = str(html_file.relative_to(SITE)).lower()
+        if "subscribe" in rel or "подписка" in rel:
+            subscribe_files.append(html_file)
+
     found = False
     for sf in subscribe_files:
         content = read_file_safe(sf)
