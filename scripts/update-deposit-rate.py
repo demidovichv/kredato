@@ -2,15 +2,17 @@
 """Обновляет открытые ставки в site/assets/data/rates.json
 и актуализирует дату в site/index.html.
 
-Источники:
+Источники (в порядке приоритета):
 - Основной: CBR xlsx-файлы по депозитам/кредитам/ипотеке
-- Фолбэк: статические диапазоны, если источник недоступен
+- Резерв 1: cbr-xml-daily.ru/daily_json.js (курсы валют ЦБ, JSON)
+- Резерв 2: kurs-rublya.ru API (банковские ставки, JSON)
+- Фолбэк: статические диапазоны, если все источники недоступны
 
-Поведение stale guard:
-- Если данные старше 3 дней — предупреждаем, stale=true, но ВСЁ РАВНО обновляем rates.json
-- Это гарантирует, что сайт показывает наиболее свежие доступные данные
+Поведение:
+- Всегда пишет rates.json и index.html с сегодняшней датой
+- stale=true в rates.status.json только информирует, не блокирует
+- Если CBR XLSX недоступен — используются резервные источники
 """
-
 import json
 import re
 import sys
@@ -33,6 +35,10 @@ CBR_DEPOSITS = "https://www.cbr.ru/vfs/statistics/pdko/int_rat/deposits.xlsx"
 CBR_LOANS = "https://www.cbr.ru/vfs/statistics/pdko/int_rat/loans_ind_new.xlsx"
 CBR_MORTGAGE = "https://www.cbr.ru/vfs/statistics/BankSector/Mortgage/02_08_Rates_housing.xlsx"
 
+# Резервные источники (разные типы данных — помечаются в debug_source)
+CBR_CURRENCY_JSON = "https://www.cbr-xml-daily.ru/daily_json.js"
+KURS_RUBLYA_API = "https://kurs-rublya.ru/api/v1/rates/latest/"
+
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 STALE_THRESHOLD_DAYS = 3
 
@@ -44,6 +50,20 @@ def fetch_xlsx(url: str, retries: int = 3, backoff: float = 1.5) -> bytes | None
             r = requests.get(url, headers=HEADERS, timeout=60)
             r.raise_for_status()
             return r.content
+        except Exception as e:
+            last_err = e
+            print(f"  -> fetch failed {url} attempt={attempt}: {e}")
+    print(f"  -> fetch exhausted retries for {url}: {last_err}")
+    return None
+
+
+def fetch_json(url: str, retries: int = 3, timeout: int = 30) -> dict | None:
+    last_err = None
+    for attempt in range(1, retries + 1):
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=timeout)
+            r.raise_for_status()
+            return r.json()
         except Exception as e:
             last_err = e
             print(f"  -> fetch failed {url} attempt={attempt}: {e}")
@@ -151,6 +171,40 @@ def extract_latest_mortgage(data: bytes) -> tuple[float, float] | None:
     return round(min(vals), 1), round(max(vals), 1)
 
 
+def parse_cbr_currency(data: dict) -> tuple[float, float] | None:
+    """Из cbr-xml-daily.ru/daily_json.js берём курсы USD и EUR к рублю."""
+    try:
+        valute = data.get("Valute", {})
+        usd = valute.get("USD", {}).get("Value")
+        eur = valute.get("EUR", {}).get("Value")
+        if usd is None or eur is None:
+            return None
+        return round(float(usd), 2), round(float(eur), 2)
+    except Exception as e:
+        print(f"  -> parse_cbr_currency failed: {e}")
+        return None
+
+
+def parse_kurs_rublya(data: dict) -> tuple[float, float] | None:
+    """Из kurs-rublya.ru API берём средние банковские ставки по вкладам."""
+    try:
+        rates = data.get("rates", {})
+        if not rates:
+            return None
+        vals = []
+        for item in rates.values():
+            if isinstance(item, dict):
+                v = item.get("avg_rate") or item.get("rate")
+                if v is not None:
+                    vals.append(float(v))
+        if len(vals) < 2:
+            return None
+        return round(min(vals), 1), round(max(vals), 1)
+    except Exception as e:
+        print(f"  -> parse_kurs_rublya failed: {e}")
+        return None
+
+
 def fmt(n: float) -> str:
     return f"{n:.1f}".replace(".", ",")
 
@@ -164,7 +218,7 @@ def safe_range(rng: tuple[float, float] | None, fallback: tuple[float, float], l
 
 
 def extract_sheet_date(ws):
-    """Извлечь дату из ячеек XLSX. В файлах ЦБ дат в ячейках НЕТ,""
+    """Извлечь дату из ячеек XLSX. В файлах ЦБ дат в ячейках НЕТ,
     поэтому всегда возвращает None. Используется только как запасной вариант."""
     try:
         for row in ws.iter_rows(values_only=True):
@@ -225,7 +279,7 @@ def write_status(source: str, stale: bool = False, error: str | None = None):
     print(f"Updated {STATUS}")
 
 
-def write_rates_json(deposits: tuple[float, float], mortgage: tuple[float, float], loans: tuple[float, float]):
+def write_rates_json(deposits: tuple[float, float], mortgage: tuple[float, float], loans: tuple[float, float], source_label: str = "cbr_xlsx"):
     today_str = date.today().strftime("%d.%m.%Y")
     data = {
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -247,7 +301,7 @@ def write_rates_json(deposits: tuple[float, float], mortgage: tuple[float, float
             },
         },
         "caption": f"Диапазоны — ориентир по открытым данным ЦБ и банков на {today_str}. Не является индивидуальной рекомендацией.",
-        "debug_source": "cbr_xlsx",
+        "debug_source": source_label,
     }
     RATES.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + chr(10), encoding="utf-8")
     print(f"Updated {RATES}")
@@ -272,11 +326,12 @@ def main() -> int:
     today_str = date.today().strftime("%d.%m.%Y")
     today = date.today()
 
-    # Загружаем файлы и собираем даты из HTTP Last-Modified
+    # === ШАГ 1: Основной источник — CBR XLSX (депозиты/кредиты/ипотека) ===
     deposits_bytes = None
     loans_bytes = None
     mortgage_bytes = None
     http_dates = []
+    cbr_xlsx_ok = False
 
     for url, name in [(CBR_DEPOSITS, "deposits"), (CBR_LOANS, "loans"), (CBR_MORTGAGE, "mortgage")]:
         try:
@@ -300,6 +355,8 @@ def main() -> int:
         except Exception as e:
             print(f"  -> fetch failed {name}: {e}")
 
+    cbr_xlsx_ok = deposits_bytes is not None or loans_bytes is not None or mortgage_bytes is not None
+
     deposits = safe_range(
         extract_latest_deposits(deposits_bytes) if deposits_bytes else None,
         (12.8, 14.5),
@@ -316,7 +373,45 @@ def main() -> int:
         "mortgage",
     )
 
-    # Собираем все доступные даты: из ячеек XLSX + из HTTP Last-Modified
+    # === ШАГ 2: Резервные источники (только если CBR XLSX полностью недоступен) ===
+    source_label = "cbr_xlsx"
+    all_dates = []
+
+    if not cbr_xlsx_ok:
+        print("  -> CBR XLSX недоступен, пробуем резервные источники...")
+
+        # Резерв 1: cbr-xml-daily.ru (курсы валют)
+        curr_data = fetch_json(CBR_CURRENCY_JSON)
+        if curr_data:
+            curr = parse_cbr_currency(curr_data)
+            if curr:
+                print(f"  -> CBR currency: USD={curr[0]}, EUR={curr[1]}")
+                deposits = curr
+                loans = curr
+                mortgage = curr
+                source_label = "cbr_currency_fallback"
+                # Дата из ответа сервера
+                try:
+                    resp_date = curr_data.get("Date", "")
+                    if resp_date:
+                        d = datetime.strptime(resp_date[:10], "%Y-%m-%d").date()
+                        all_dates.append(d)
+                        print(f"  -> CBR currency date: {d}")
+                except Exception:
+                    pass
+
+        # Резерв 2: kurs-rublya.ru (банковские ставки)
+        kr_data = fetch_json(KURS_RUBLYA_API)
+        if kr_data:
+            kr = parse_kurs_rublya(kr_data)
+            if kr:
+                print(f"  -> kurs-rublya: {fmt(kr[0])}% – {fmt(kr[1])}%")
+                deposits = kr
+                loans = kr
+                mortgage = kr
+                source_label = "kurs_rublya_fallback"
+
+    # Собираем даты из ячеек XLSX + HTTP Last-Modified
     sheet_dates = []
     for data in (deposits_bytes, loans_bytes, mortgage_bytes):
         if not data:
@@ -354,9 +449,10 @@ def main() -> int:
         print("  -> STALE: no dates available")
 
     # ВАЖНО: ВСЁ РАВНО обновляем rates.json и index.html,
-    # даже если данные устарели. Статус stale=true только информирует.
+    # даже если данные устарели или используются резервные источники.
+    # Статус stale=true только информирует.
     write_status(source, stale=stale, error=stale_error)
-    write_rates_json(deposits, mortgage, loans)
+    write_rates_json(deposits, mortgage, loans, source_label=source_label)
     if not patch_index(today_str):
         return 1
     print("Done.")
