@@ -319,7 +319,15 @@ jobs:
 
       - name: Run email agent
         id: email_agent
-        run: python scripts/agents/email_marketing.py
+        run: python scripts/agents/email_marketing.py --fix
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_FROM: ${{ secrets.RESEND_FROM }}
+          EMAIL_RECIPIENT: ${{ secrets.EMAIL_RECIPIENT }}
 
       - name: Commit email report
         env:
@@ -335,7 +343,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore: email agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git commit -m "chore: email agent auto-send $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
 
