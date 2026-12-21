@@ -257,7 +257,7 @@ def patch_index(on_date: str) -> bool:
     html = INDEX.read_text(encoding="utf-8")
     new_html, n = re.subn(
         r'(<h3>Ставки на )\d{2}\.\d{2}\.\d{4}( \(по открытым данным\)</h3>)',
-        rf"\g<1>{on_date}\g<2>",
+        "\\g<1>" + on_date + "\\g<2>",
         html,
     )
     if n != 1:
