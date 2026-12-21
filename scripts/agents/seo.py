@@ -139,7 +139,7 @@ def analyze_local_pages():
             continue
         rel = str(html_file.relative_to(SITE))
         # Пропускаем служебный файл подтверждения Google Search Console
-        if "google" in rel.lower() and "verification" in rel.lower():
+        if rel.lower().startswith("google"):
             continue
         rel_str = rel
         result = analyze_html_file(html_file)
