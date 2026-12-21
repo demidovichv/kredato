@@ -8,6 +8,7 @@
 Результат пишет в reports/agents/competitor/ — идеи для копирайтера.
 НЕ вносит изменений в код сайта — только мониторит.
 """
+import argparse
 import json
 import re
 import sys
@@ -24,15 +25,19 @@ except ImportError as e:
 REPO = Path(__file__).resolve().parents[2]
 REPORTS = REPO / "reports" / "agents" / "competitor"
 REPORTS.mkdir(parents=True, exist_ok=True)
+DRAFTS = REPO / "content" / "drafts"
+DRAFTS.mkdir(parents=True, exist_ok=True)
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (Kredato Competitor Monitor; +https://kredato.com)"}
 TIMEOUT = 30
 
 results = {
     "checked_at": datetime.now(timezone.utc).isoformat(),
+    "fix_mode": False,
     "competitors": {},
     "changes": [],
     "ideas_for_copywriter": [],
+    "fixes_applied": [],
     "overall": "ok",
 }
 
@@ -177,6 +182,47 @@ def generate_ideas():
     ])
 
 
+def write_idea_drafts() -> list[str]:
+    """Записывает идеи конкурентов как черновики в content/drafts/ для копирайтера."""
+    fixes = []
+    default_outline = "1. Введение\n2. Основные условия\n3. Сравнение конкурентов\n4. Рекомендации"
+
+    for idea in results.get("ideas_for_copywriter", []):
+        slug = re.sub(r"[^\w\s-]", "", idea.get("suggested_title", idea.get("topic", ""))).strip().lower()
+        slug = re.sub(r"[-\s]+", "-", slug)
+        fname = DRAFTS / f"idea-{slug}.md"
+
+        outline = idea.get("outline", default_outline)
+
+        frontmatter = f"""---
+title: {idea.get('suggested_title', idea.get('topic', ''))}
+category: {idea.get('category', 'fin')}
+keywords: {idea.get('keywords', '')}
+affiliate_link: {idea.get('affiliate_link', '')}
+created_at: {datetime.now(timezone.utc).isoformat()}
+status: idea
+source: competitor_monitor
+---
+
+# {idea.get('suggested_title', idea.get('topic', ''))}
+
+{idea.get('description', '')}
+
+## Источник идеи
+
+Монитор конкурентов зафиксировал изменения на сайтах конкурентов. Стоит подготовить сравнительный материал для kredato.com.
+
+## Предложенный план
+
+{outline}
+"""
+
+        fname.write_text(frontmatter, encoding="utf-8")
+        fixes.append(f"idea-{slug}.md: записана идея для копирайтера")
+
+    return fixes
+
+
 def write_report():
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     fname = REPORTS / f"competitor_{ts}.json"
@@ -186,13 +232,27 @@ def write_report():
 
 
 def main() -> int:
-    log(f"=== Монитор конкурентов kredato.com started: {results['checked_at']} ===")
+    parser = argparse.ArgumentParser(description="Монитор конкурентов kredato.com")
+    parser.add_argument("--fix", action="store_true", help="Записывать идеи как черновики в content/drafts/ для копирайтера")
+    args = parser.parse_args()
+
+    results["fix_mode"] = args.fix
+    mode_text = "с записью идей в черновики" if args.fix else "только анализ"
+    log(f"=== Монитор конкурентов kredato.com started: {results['checked_at']} ({mode_text}) ===")
     check_competitors()
     compare_with_previous()
     generate_ideas()
-    log(f"=== Изменений: {len(results['changes'])}, идей для копирайтера: {len(results['ideas_for_copywriter'])} ===")
+
+    # Автосохранение идей как черновиков
+    if args.fix:
+        idea_fixes = write_idea_drafts()
+        for f in idea_fixes:
+            log(f"  -> ИСПРАВЛЕНО {f}")
+            results["fixes_applied"].append({"fix": "idea_draft", "detail": f})
+
+    log(f"=== Изменений: {len(results['changes'])}, идей для копирайтера: {len(results['ideas_for_copywriter'])}, сохранено черновиков: {len(results['fixes_applied'])} ===")
     write_report()
-    return 0
+    return 0 if results["overall"] == "ok" else 1
 
 
 if __name__ == "__main__":
