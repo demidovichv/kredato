@@ -94,3 +94,50 @@ jobs:
           git commit -m "chore: seo agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
+
+  # === Job: Агент копирайтер / контент-менеджер ===
+  copywriter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    env:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --quiet requests beautifulsoup4
+
+      - name: Run copywriter agent
+        id: copywriter_agent
+        run: python scripts/agents/copywriter.py
+
+      - name: Commit copywriter drafts
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+        run: |
+          git config user.name "kredato-bot"
+          git config user.email "bot@kredato.com"
+          git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/demidovichv/kredato.git
+
+          git add content/drafts/ reports/agents/copywriter/
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m "chore: copywriter agent drafts $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git pull --rebase origin HEAD:master || true
+          git push origin HEAD:master
