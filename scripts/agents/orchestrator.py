@@ -9,7 +9,9 @@
 Пишет отчёт в reports/agents/orchestrator/.
 НЕ вносит изменений в код сайта — только мониторит другие агентов.
 """
+import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -33,10 +35,12 @@ AGENTS = [
 
 results = {
     "checked_at": datetime.now(timezone.utc).isoformat(),
+    "fix_mode": False,
     "agents": {},
     "failed_agents": [],
     "data_flow_issues": [],
     "recommendations": [],
+    "fixes_applied": [],
     "overall": "ok",
 }
 
@@ -163,6 +167,34 @@ def generate_recommendations():
         results["recommendations"].append("Все агенты работают в штатном режиме")
 
 
+def trigger_github_workflow(workflow_name: str = "site-agents.yml") -> dict:
+    """Запускает workflow через GitHub Actions API для перезапуска упавших агентов."""
+    import os
+    import requests
+
+    token = os.getenv("PAT_TOKEN") or os.getenv("GITHUB_TOKEN")
+    repo = os.getenv("GITHUB_REPOSITORY", "demidovichv/kredato")
+    if not token:
+        return {"ok": False, "error": "PAT_TOKEN или GITHUB_TOKEN не заданы"}
+
+    try:
+        r = requests.post(
+            f"https://api.github.com/repos/{repo}/actions/workflows/{workflow_name}/dispatches",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+            },
+            json={"ref": "master"},
+            timeout=30,
+        )
+        if r.status_code == 204:
+            return {"ok": True}
+        else:
+            return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:200]}"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 def write_report():
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     fname = REPORTS / f"orchestrator_{ts}.json"
@@ -172,11 +204,35 @@ def write_report():
 
 
 def main() -> int:
-    log(f"=== Оркестрант kredato.com started: {results['checked_at']} ===")
+    parser = argparse.ArgumentParser(description="Оркестрант kredato.com")
+    parser.add_argument("--fix", action="store_true", help="Перезапускать упавших агентов через GitHub Actions")
+    args = parser.parse_args()
+
+    results["fix_mode"] = args.fix
+    mode_text = "с автоперезапуском агентов" if args.fix else "только мониторинг"
+    log(f"=== Оркестрант kredato.com started: {results['checked_at']} ({mode_text}) ===")
     check_all_agents()
     check_data_flow()
+
+    # Автоперезапуск упавших агентов
+    if args.fix and results["failed_agents"]:
+        log(f"Обнаружены упавшие агенты: {', '.join(results['failed_agents'])} — запускаю workflow для перезапуска")
+        result = trigger_github_workflow()
+        if result["ok"]:
+            log("✅ GitHub Actions workflow запущен для перезапуска агентов")
+            results["fixes_applied"].append({
+                "fix": "workflow_restart",
+                "detail": f"Запущен workflow site-agents.yml для перезапуска: {', '.join(results['failed_agents'])}",
+            })
+        else:
+            log(f"⚠️ Не удалось запустить workflow: {result.get('error', 'неизвестно')}")
+            results["fixes_applied"].append({
+                "fix": "workflow_restart_failed",
+                "detail": result.get("error", "неизвестно"),
+            })
+
     generate_recommendations()
-    log(f"=== Итог: {results['overall'].upper()}, упавших агентов {len(results['failed_agents'])} ===")
+    log(f"=== Итог: {results['overall'].upper()}, упавших агентов {len(results['failed_agents'])}, исправлено {len(results['fixes_applied'])} ===")
     write_report()
     return 0 if results["overall"] == "ok" else 1
 
