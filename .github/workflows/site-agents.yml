@@ -466,7 +466,11 @@ jobs:
 
       - name: Run orchestrator agent
         id: orchestrator_agent
-        run: python scripts/agents/orchestrator.py
+        run: python scripts/agents/orchestrator.py --fix
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
 
       - name: Commit orchestrator report
         env:
@@ -482,6 +486,6 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore: orchestrator agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git commit -m "chore: orchestrator agent auto-fix $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
