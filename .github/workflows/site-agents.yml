@@ -375,7 +375,7 @@ jobs:
 
       - name: Run affiliate agent
         id: affiliate_agent
-        run: python scripts/agents/affiliate.py
+        run: python scripts/agents/affiliate.py --fix
 
       - name: Commit affiliate report
         env:
@@ -385,13 +385,13 @@ jobs:
           git config user.email "bot@kredato.com"
           git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/demidovichv/kredato.git
 
-          git add reports/agents/affiliate/
+          git add reports/agents/affiliate/ site/assets/pdf/ site/go/
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
           fi
 
-          git commit -m "chore: affiliate agent report $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          git commit -m "chore: affiliate agent auto-fix $(date +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
           git pull --rebase origin HEAD:master || true
           git push origin HEAD:master
 
