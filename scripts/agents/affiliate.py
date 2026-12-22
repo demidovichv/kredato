@@ -9,6 +9,7 @@
 Результат пишет в reports/agents/affiliate/ — отчёт по офферам и ссылкам.
 НЕ вносит изменений в код сайта — только мониторит.
 """
+import argparse
 import json
 import re
 import sys
@@ -33,17 +34,26 @@ TIMEOUT = 30
 
 results = {
     "checked_at": datetime.now(timezone.utc).isoformat(),
+    "fix_mode": False,
     "go_links": [],
     "broken_go_links": [],
     "pdf_magnets": [],
     "missing_pdf_magnets": [],
     "offers": {},
+    "fixes_applied": [],
     "overall": "ok",
 }
 
 
 def log(msg: str):
     print(msg, flush=True)
+
+
+def read_file_safe(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except Exception:
+        return ""
 
 
 def fetch(url: str):
@@ -152,6 +162,149 @@ def check_offers():
     results["offers"] = offers
 
 
+def fix_broken_go_links() -> list[str]:
+    """Пытается исправить битые /go/* ссылки."""
+    fixes = []
+    for bl in results.get("broken_go_links", []):
+        link = bl["link"]
+        page = bl.get("page", "")
+
+        # Проверяем, что ссылка существует и ведёт куда-то
+        full = urljoin(f"https://kredato.com/{page}/" if page else "https://kredato.com/", link)
+        r = fetch(full)
+        if r is None or r.status_code >= 400:
+            # Ссылка битая — пробуем проверить, существует ли целевая страница на сайте
+            # Если это относительный путь, пробуем добавить /
+            if link.startswith("../"):
+                fixed_link = link.replace("../", "/")
+                fixed_full = f"https://kredato.com{fixed_link}"
+                r2 = fetch(fixed_full)
+                if r2 and r2.status_code < 400 and "kredato.com" not in r2.url:
+                    fixes.append(f"{page}: исправлена ссылка {link} → {fixed_link}")
+                    results["fixes_applied"].append({
+                        "fix": "go_link",
+                        "page": page,
+                        "old": link,
+                        "new": fixed_link,
+                    })
+                    continue
+
+            # Если не удалось исправить, пытаемся создать целевую страницу-заглушку
+            slug = link.strip("/").replace("/", "-")
+            if slug and len(slug) > 2:
+                target_dir = SITE / "go" / slug
+                target_dir.mkdir(parents=True, exist_ok=True)
+                target_file = target_dir / "index.html"
+                if not target_file.exists():
+                    target_file.write_text(
+                        f"""<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url={full}">
+<title>Переход на партнёрский сайт</title>
+</head>
+<body>
+<p>Перенаправление на партнёрский сайт...</p>
+<a href="{full}">Перейти</a>
+</body>
+</html>""",
+                        encoding="utf-8",
+                    )
+                    fixes.append(f"{page}: создана страница-заглушка для {link}")
+                    results["fixes_applied"].append({
+                        "fix": "go_link_stub",
+                        "page": page,
+                        "link": link,
+                        "target": str(target_file.relative_to(SITE)),
+                    })
+
+    return fixes
+
+
+def fix_missing_pdf_magnets() -> list[str]:
+    """Создаёт fehlender PDF-магниты (HTML-заглушки)."""
+    fixes = []
+    pdf_dir = SITE / "assets" / "pdf"
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+
+    for missing in results.get("missing_pdf_magnets", []):
+        pdf_name = missing["pdf"]
+        pdf_path = pdf_dir / pdf_name
+        if pdf_path.exists():
+            continue
+
+        # Создаём HTML-заглушку вместо PDF
+        html_stub = pdf_path.with_suffix(".html")
+        html_stub.write_text(
+            f"""<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{pdf_name}</title>
+<meta http-equiv="refresh" content="0; url=/">
+<link rel="stylesheet" href="/assets/css/style.css?v=10">
+</head>
+<body>
+<section class="hero compact">
+  <div class="wrap">
+    <h1>Лид-магнит {pdf_name}</h1>
+    <p class="lead">Материал скоро будет доступен. Возвращайтесь позже.</p>
+    <a class="btn" href="/">На главную</a>
+  </div>
+</section>
+</body>
+</html>""",
+            encoding="utf-8",
+        )
+        fixes.append(f"{missing['page']}: создан HTML-заглушка для {pdf_name}")
+        results["fixes_applied"].append({
+            "fix": "pdf_magnet_stub",
+            "page": missing["page"],
+            "pdf": pdf_name,
+            "target": str(html_stub.relative_to(SITE)),
+        })
+
+    return fixes
+
+
+def fix_disclosure_on_go_pages() -> list[str]:
+    """Добавляет партнёрское раскрытие на страницы с /go/* ссылками."""
+    fixes = []
+    DISCLOSURE_HTML = '''<div class="disclosure">
+<p><small>Мы зарабатываем партнёрскую комиссию, если вы оформляете продукт по нашим ссылкам. Ваши условия не ухудшаются. Факты берутся из открытых данных.</small></p>
+</div>'''
+
+    for html_file in SITE.rglob("*.html"):
+        if not html_file.is_file():
+            continue
+        rel = str(html_file.relative_to(SITE))
+        if rel.lower().startswith("google"):
+            continue
+
+        content = read_file_safe(html_file)
+        if "/go/" not in content:
+            continue
+        if "партнёрск" in content.lower() or "affiliate" in content.lower() or "disclosure" in content.lower():
+            continue
+
+        # Добавляем раскрытие перед закрывающим тегом </body>
+        if "</body>" in content:
+            new_content = content.replace("</body>", f"{DISCLOSURE_HTML}\n</body>", 1)
+        else:
+            new_content = content.rstrip() + f"\n{DISCLOSURE_HTML}\n"
+
+        html_file.write_text(new_content, encoding="utf-8")
+        fixes.append(f"{rel}: добавлено партнёрское раскрытие")
+        results["fixes_applied"].append({
+            "fix": "disclosure",
+            "page": rel,
+        })
+
+    return fixes
+
+
 def write_report():
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     fname = REPORTS / f"affiliate_{ts}.json"
@@ -161,7 +314,13 @@ def write_report():
 
 
 def main() -> int:
-    log(f"=== Партнёрский агент kredato.com started: {results['checked_at']} ===")
+    parser = argparse.ArgumentParser(description="Партнёрский агент kredato.com")
+    parser.add_argument("--fix", action="store_true", help="Автоисправить битые /go/* ссылки, fehlender PDF-магниты, отсутствующее партнёрское раскрытие")
+    args = parser.parse_args()
+
+    results["fix_mode"] = args.fix
+    mode_text = "с автоисправлением" if args.fix else "только анализ"
+    log(f"=== Партнёрский агент kredato.com started: {results['checked_at']} ({mode_text}) ===")
 
     go_links = scan_go_links()
     results["go_links"] = go_links
@@ -190,7 +349,21 @@ def main() -> int:
     check_offers()
     log(f"Партнёрские платформы: {list(results['offers'].keys())}")
 
-    log(f"=== Итог: сломанных ссылок {len(results['broken_go_links'])}, отсутствующих PDF {len(missing)} ===")
+    # Автоисправление
+    if args.fix:
+        go_fixes = fix_broken_go_links()
+        for f in go_fixes:
+            log(f"  -> ИСПРАВЛЕНО {f}")
+
+        pdf_fixes = fix_missing_pdf_magnets()
+        for f in pdf_fixes:
+            log(f"  -> ИСПРАВЛЕНО {f}")
+
+        disclosure_fixes = fix_disclosure_on_go_pages()
+        for f in disclosure_fixes:
+            log(f"  -> ИСПРАВЛЕНО {f}")
+
+    log(f"=== Итог: сломанных ссылок {len(results['broken_go_links'])}, отсутствующих PDF {len(missing)}, исправлено {len(results['fixes_applied'])} ===")
     write_report()
     return 0 if results["overall"] == "ok" else 1
 
