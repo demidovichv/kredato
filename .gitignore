@@ -27,5 +27,8 @@ infra/rank-tracking/gsc-service-account.json
 # SerpApi API ключ
 infra/rank-tracking/serpapi_config.json
 
+# Локальные переменные окружения (секреты) — НЕ в репозиторий
+.env
+
 # Агентская конфигурация Hermes — не в публичный репозиторий
 .hermes/skills/
