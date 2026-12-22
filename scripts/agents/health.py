@@ -13,6 +13,7 @@
 Результат пишет в reports/agents/health/ с отметкой времени.
 НЕ вносит изменений в код сайта — только мониторит и пишет отчёт.
 """
+import argparse
 import json
 import re
 import ssl
@@ -40,6 +41,7 @@ TIMEOUT = 30
 
 results = {
     "checked_at": datetime.now(timezone.utc).isoformat(),
+    "fix_mode": False,
     "site": BASE_URL,
     "checks": {},
     "errors": [],
@@ -215,6 +217,38 @@ def check_broken_links_main():
         check("broken_links_main", True, f"Все {len(internal)} ссылок OK")
 
 
+def send_telegram_alert(errors: list[str]) -> dict:
+    """Отправляет алерт в Telegram-канал при падении сайта."""
+    import os
+    import requests
+
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    chat_id = os.getenv("TELEGRAM_CHAT_ID")
+    if not token or not chat_id:
+        return {"ok": False, "error": "TELEGRAM_BOT_TOKEN или TELEGRAM_CHAT_ID не заданы"}
+
+    error_lines = "\n".join(f"• {e}" for e in errors[:5])
+    text = (
+        f"🚨 <b>АЛЕРТ: kredato.com недоступен!</b>\n\n"
+        f"Время: {datetime.now(timezone.utc).strftime('%d.%m.%Y %H:%M UTC')}\n\n"
+        f"<b>Ошибки:</b>\n{error_lines}\n\n"
+        f"Проверьте GitHub Actions → Site Agents → health для подробностей."
+    )
+
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
+            timeout=30,
+        )
+        if r.status_code == 200:
+            return {"ok": True}
+        else:
+            return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:200]}"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 def write_report():
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     fname = REPORTS / f"health_{ts}.json"
@@ -224,13 +258,28 @@ def write_report():
 
 
 def main() -> int:
-    log(f"=== Агент здоровья сайта started: {results['checked_at']} ===")
+    parser = argparse.ArgumentParser(description="Агент здоровья сайта kredato.com")
+    parser.add_argument("--fix", action="store_true", help="Отправлять Telegram-алерт при падении сайта")
+    args = parser.parse_args()
+
+    results["fix_mode"] = args.fix
+    mode_text = "с Telegram-алертом" if args.fix else "только отчёт"
+    log(f"=== Агент здоровья сайта started: {results['checked_at']} ({mode_text}) ===")
     check_site_availability()
     check_sitemap()
     check_robots()
     check_go_redirects()
     check_ssl()
     check_broken_links_main()
+
+    # Отправляем алерт в Telegram при падении
+    if args.fix and results["overall"] != "ok":
+        alert_result = send_telegram_alert(results["errors"])
+        if alert_result["ok"]:
+            log("📱 Telegram-алерт отправлен")
+        else:
+            log(f"⚠️ Не удалось отправить Telegram-алерт: {alert_result.get('error', 'неизвестно')}")
+
     log(f"=== Итог: {results['overall'].upper()} ===")
     write_report()
     return 0 if results["overall"] == "ok" else 1
