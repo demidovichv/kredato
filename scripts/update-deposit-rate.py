@@ -20,6 +20,9 @@ from datetime import date, datetime, timezone, timedelta
 from io import BytesIO
 from pathlib import Path
 
+import urllib3
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
 try:
     import requests
 except ImportError as e:
@@ -35,11 +38,11 @@ CBR_DEPOSITS = "https://www.cbr.ru/vfs/statistics/pdko/int_rat/deposits.xlsx"
 CBR_LOANS = "https://www.cbr.ru/vfs/statistics/pdko/int_rat/loans_ind_new.xlsx"
 CBR_MORTGAGE = "https://www.cbr.ru/vfs/statistics/BankSector/Mortgage/02_08_Rates_housing.xlsx"
 
-# Резервные источники (разные типы данных — помечаются в debug_source)
-CBR_CURRENCY_JSON = "https://www.cbr-xml-daily.ru/daily_json.js"
-KURS_RUBLYA_API = "https://kurs-rublya.ru/api/v1/rates/latest/"
+# Резервные источники: сайты банков (когда данные ЦБ устарели)
+GPB_DEPOSITS_URL = "https://www.gazprombank.ru/personal/increase/deposits/"
+TBANK_DEPOSITS_URL = "https://tbank.ru/deposits"
 
-HEADERS = {"User-Agent": "Mozilla/5.0"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
 STALE_THRESHOLD_DAYS = 3
 
 
@@ -171,38 +174,67 @@ def extract_latest_mortgage(data: bytes) -> tuple[float, float] | None:
     return round(min(vals), 1), round(max(vals), 1)
 
 
-def parse_cbr_currency(data: dict) -> tuple[float, float] | None:
-    """Из cbr-xml-daily.ru/daily_json.js берём курсы USD и EUR к рублю."""
+def parse_gazprombank_deposits(html: str) -> tuple[float, float] | None:
+    """Извлекает максимальную ставку по вкладу со страницы Газпромбанка."""
     try:
-        valute = data.get("Valute", {})
-        usd = valute.get("USD", {}).get("Value")
-        eur = valute.get("EUR", {}).get("Value")
-        if usd is None or eur is None:
-            return None
-        return round(float(usd), 2), round(float(eur), 2)
-    except Exception as e:
-        print(f"  -> parse_cbr_currency failed: {e}")
+        from bs4 import BeautifulSoup
+    except ImportError:
+        print("  -> beautifulsoup4 unavailable, skipping Gazprombank")
         return None
 
-
-def parse_kurs_rublya(data: dict) -> tuple[float, float] | None:
-    """Из kurs-rublya.ru API берём средние банковские ставки по вкладам."""
     try:
-        rates = data.get("rates", {})
-        if not rates:
-            return None
-        vals = []
-        for item in rates.values():
-            if isinstance(item, dict):
-                v = item.get("avg_rate") or item.get("rate")
-                if v is not None:
-                    vals.append(float(v))
-        if len(vals) < 2:
-            return None
-        return round(min(vals), 1), round(max(vals), 1)
+        soup = BeautifulSoup(html, "html.parser")
+        text = soup.get_text(" ", strip=True)
     except Exception as e:
-        print(f"  -> parse_kurs_rublya failed: {e}")
+        print(f"  -> Gazprombank parse error: {e}")
         return None
+
+    # Ищем паттерн "до X% годовых"
+    rates = []
+    for m in re.finditer(r"до\s+(\d+[.,]?\d*)\s*%\s*годовых", text, re.I):
+        try:
+            v = float(m.group(1).replace(",", "."))
+            # Фильтруем нереалистичные ставки для рублёвых вкладов
+            # (<5% — вероятно иностранная валюта, >20% — спецпродукты/социальные вклады)
+            if 5.0 <= v <= 20.0:
+                rates.append(v)
+        except ValueError:
+            pass
+
+    if not rates:
+        return None
+    return round(min(rates), 1), round(max(rates), 1)
+
+
+def parse_tbank_deposits(html: str) -> tuple[float, float] | None:
+    """Извлекает максимальную ставку по вкладу со страницы Т-Банка."""
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        print("  -> beautifulsoup4 unavailable, skipping T-Bank")
+        return None
+
+    try:
+        soup = BeautifulSoup(html, "html.parser")
+        text = soup.get_text(" ", strip=True)
+    except Exception as e:
+        print(f"  -> T-Bank parse error: {e}")
+        return None
+
+    # Ищем паттерн "До X% годовых"
+    rates = []
+    for m in re.finditer(r"До\s+(\d+[.,]?\d*)\s*%\s*годовых", text, re.I):
+        try:
+            v = float(m.group(1).replace(",", "."))
+            # Фильтруем нереалистичные ставки для рублёвых вкладов
+            if 5.0 <= v <= 20.0:
+                rates.append(v)
+        except ValueError:
+            pass
+
+    if not rates:
+        return None
+    return round(min(rates), 1), round(max(rates), 1)
 
 
 def fmt(n: float) -> str:
@@ -373,12 +405,11 @@ def main() -> int:
         "mortgage",
     )
 
-    # === ШАГ 2: Резервные источники (если CBR XLSX недоступен ИЛИ данные устарели) ===
+    # === ШАГ 2: Проверка свежести данных CBR XLSX ===========================
     source_label = "cbr_xlsx"
-    all_dates = list(http_dates)  # начинаем с HTTP-дат из CBR XLSX запросов
-    sheet_dates_all = []  # даты из ячеек XLSX
+    all_dates = list(http_dates)
+    sheet_dates_all = []
 
-    # Определяем, свежие ли данные из CBR XLSX
     cbr_xlsx_fresh = False
     if sheet_dates_all:
         max_sheet_date = max(sheet_dates_all)
@@ -397,49 +428,66 @@ def main() -> int:
         else:
             print(f"  -> CBR XLSX HTTP-заголовок УСТАРЕЛ: {max_http_date} (возраст {http_age} дн., порог {STALE_THRESHOLD_DAYS} дн.)")
 
-    # Если CBR XLSX недоступен ИЛИ данные устарели — пробуем резервные источники
-    if not cbr_xlsx_ok or not cbr_xlsx_fresh:
-        if not cbr_xlsx_ok:
-            print("  -> CBR XLSX недоступен, пробуем резервные источники...")
+    # === ШАГ 2: Проверка свежести данных CBR XLSX ===========================
+    source_label = "cbr_xlsx"
+    all_dates = list(http_dates)
+    sheet_dates_all = []
+
+    cbr_xlsx_fresh = False
+    if sheet_dates_all:
+        max_sheet_date = max(sheet_dates_all)
+        sheet_age = (today - max_sheet_date).days
+        if sheet_age <= STALE_THRESHOLD_DAYS:
+            cbr_xlsx_fresh = True
+            print(f"  -> CBR XLSX данные свежие: {max_sheet_date} (возраст {sheet_age} дн.)")
         else:
-            print("  -> CBR XLSX данные устарели, пробуем резервные источники для более актуальных ставок...")
+            print(f"  -> CBR XLSX данные УСТАРЕЛИ: {max_sheet_date} (возраст {sheet_age} дн., порог {STALE_THRESHOLD_DAYS} дн.)")
+    elif http_dates:
+        max_http_date = max(http_dates)
+        http_age = (today - max_http_date).days
+        if http_age <= STALE_THRESHOLD_DAYS:
+            cbr_xlsx_fresh = True
+            print(f"  -> CBR XLSX HTTP-заголовок свежий: {max_http_date} (возраст {http_age} дн.)")
+        else:
+            print(f"  -> CBR XLSX HTTP-заголовок УСТАРЕЛ: {max_http_date} (возраст {http_age} дн., порог {STALE_THRESHOLD_DAYS} дн.)")
 
-        # Резерв 1: cbr-xml-daily.ru (курсы валют ЦБ — обычно свежие, обновляются ежедневно)
-        curr_data = fetch_json(CBR_CURRENCY_JSON)
-        if curr_data:
-            curr = parse_cbr_currency(curr_data)
-            if curr:
-                print(f"  -> CBR currency: USD={curr[0]}, EUR={curr[1]}")
-                # Используем резервные данные, если основные устарели или недоступны
-                if not cbr_xlsx_fresh or not deposits_bytes:
-                    deposits = curr
-                    loans = curr
-                    mortgage = curr
-                    source_label = "cbr_currency_fallback"
-                # Дата из ответа сервера
-                try:
-                    resp_date = curr_data.get("Date", "")
-                    if resp_date:
-                        d = datetime.strptime(resp_date[:10], "%Y-%m-%d").date()
-                        all_dates.append(d)
-                        print(f"  -> CBR currency date: {d} (возраст {(today - d).days} дн.)")
-                except Exception:
-                    pass
+    # Если CBR XLSX устарел или недоступен — пробуем резервные источники (сайты банков)
+    bank_deposits = None
+    bank_source = None
+    if not cbr_xlsx_fresh or not cbr_xlsx_ok:
+        if not cbr_xlsx_ok:
+            print("  -> CBR XLSX недоступен, пробуем банковские источники...")
+        else:
+            print("  -> CBR XLSX данные устарели, пробуем банковские источники...")
 
-        # Резерв 2: kurs-rublya.ru (банковские ставки)
-        kr_data = fetch_json(KURS_RUBLYA_API)
-        if kr_data:
-            kr = parse_kurs_rublya(kr_data)
-            if kr:
-                print(f"  -> kurs-rublya: {fmt(kr[0])}% – {fmt(kr[1])}%")
-                # Используем резервные данные, если основные устарели или недоступны
-                if not cbr_xlsx_fresh or not deposits_bytes:
-                    deposits = kr
-                    loans = kr
-                    mortgage = kr
-                    source_label = "kurs_rublya_fallback"
+        # Резерв 1: Газпромбанк
+        try:
+            r = requests.get(GPB_DEPOSITS_URL, headers=HEADERS, timeout=30, verify=False)
+            if r.status_code == 200:
+                gpb_rates = parse_gazprombank_deposits(r.text)
+                if gpb_rates:
+                    print(f"  -> Газпромбанк: до {gpb_rates[1]}% годовых")
+                    bank_deposits = gpb_rates
+                    bank_source = "gazprombank"
+        except Exception as e:
+            print(f"  -> Газпромбанк fetch failed: {e}")
 
-    # Собираем даты из ячеек XLSX + HTTP Last-Modified + резервных источников
+        # Резерв 2: Т-Банк
+        try:
+            r = requests.get(TBANK_DEPOSITS_URL, headers=HEADERS, timeout=30, verify=False)
+            if r.status_code == 200:
+                tbank_rates = parse_tbank_deposits(r.text)
+                if tbank_rates:
+                    print(f"  -> Т-Банк: до {tbank_rates[1]}% годовых")
+                    if bank_deposits is None or tbank_rates[1] > bank_deposits[1]:
+                        bank_deposits = tbank_rates
+                        bank_source = "tbank"
+                    elif bank_source != "gazprombank+tbank":
+                        bank_source = "gazprombank+tbank"
+        except Exception as e:
+            print(f"  -> Т-Банк fetch failed: {e}")
+
+    # Собираем даты из ячеек XLSX + HTTP Last-Modified
     for data in (deposits_bytes, loans_bytes, mortgage_bytes):
         if not data:
             continue
@@ -454,34 +502,43 @@ def main() -> int:
         except Exception as e:
             print(f"  -> extract_sheet_date failed: {e}")
 
-    all_dates = sheet_dates_all + all_dates  # sheet_dates + http_dates + резервные даты
+    all_dates = sheet_dates_all + all_dates
 
-    source = "cbr_xlsx_fallback"
     stale = False
     stale_error = None
 
     if all_dates:
         max_date = max(all_dates)
         age_days = (today - max_date).days
-        # Если лучшая доступная дата от резервного источника, помечаем источник соответствующим
-        if source_label != "cbr_xlsx":
-            source = source_label
-        else:
-            source = "cbr_xlsx"
+        source = "cbr_xlsx"
+        source_label = "cbr_xlsx"
         if age_days > STALE_THRESHOLD_DAYS:
             stale = True
             stale_error = f"max_date={max_date.isoformat()} age={age_days}d"
-            print(f"  -> STALE: лучшая доступная дата {max_date}, возраст {age_days} дн. (источник: {source_label})")
+            print(f"  -> STALE: лучшая доступная дата {max_date}, возраст {age_days} дн.")
+
+            # Если CBR устарел и есть банковские данные — используем их для депозитов
+            if bank_deposits and not cbr_xlsx_fresh:
+                print(f"  -> Подменяем ставки по вкладам данными банков ({bank_source})")
+                deposits = bank_deposits
+                source_label = f"{bank_source}_fallback"
+                source = bank_source
         else:
-            print(f"  -> FRESH: данные актуальны, дата {max_date}, возраст {age_days} дн. (источник: {source_label})")
+            print(f"  -> FRESH: данные актуальны, дата {max_date}, возраст {age_days} дн.")
     else:
         stale = True
         stale_error = "no dates available from any source"
         print("  -> STALE: нет дат ни из одного источника")
 
-    # ВАЖНО: ВСЁ РАВНО обновляем rates.json и index.html,
-    # даже если данные устарели или используются резервные источники.
-    # Статус stale=true только информирует.
+        # Если вообще нет данных — пробуем банки как последний шанс
+        if bank_deposits:
+            print(f"  -> Используем данные банков ({bank_source}) как последний шанс")
+            deposits = bank_deposits
+            source_label = f"{bank_source}_fallback"
+            source = bank_source
+
+    # Обновляем rates.json и index.html всегда, даже если stale=true.
+    # Статус stale=true только информирует, не блокирует.
     write_status(source, stale=stale, error=stale_error)
     write_rates_json(deposits, mortgage, loans, source_label=source_label)
     if not patch_index(today_str):
