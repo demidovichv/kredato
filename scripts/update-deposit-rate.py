@@ -346,10 +346,18 @@ def patch_index(on_date: str) -> bool:
         "\\g<1>" + on_date + "\\g<2>",
         html,
     )
+    new_html2, n2 = re.subn(
+        r'(на )\d{2}\.\d{2}\.\d{4}( в данных)',
+        "\\g<1>" + on_date + "\\g<2>",
+        new_html,
+    )
     if n != 1:
-        print(f"  -> patch_index failed: expected 1 substitution, got {n}")
+        print(f"  -> patch_index failed: expected 1 substitution for h3, got {n}")
         return False
-    INDEX.write_text(new_html, encoding="utf-8")
+    if n2 != 1:
+        print(f"  -> patch_index failed: expected 1 substitution for caption, got {n2}")
+        return False
+    INDEX.write_text(new_html2, encoding="utf-8")
     print(f"Patched {INDEX}")
     return True
 
@@ -404,29 +412,6 @@ def main() -> int:
         deposits,
         "mortgage",
     )
-
-    # === ШАГ 2: Проверка свежести данных CBR XLSX ===========================
-    source_label = "cbr_xlsx"
-    all_dates = list(http_dates)
-    sheet_dates_all = []
-
-    cbr_xlsx_fresh = False
-    if sheet_dates_all:
-        max_sheet_date = max(sheet_dates_all)
-        sheet_age = (today - max_sheet_date).days
-        if sheet_age <= STALE_THRESHOLD_DAYS:
-            cbr_xlsx_fresh = True
-            print(f"  -> CBR XLSX данные свежие: {max_sheet_date} (возраст {sheet_age} дн.)")
-        else:
-            print(f"  -> CBR XLSX данные УСТАРЕЛИ: {max_sheet_date} (возраст {sheet_age} дн., порог {STALE_THRESHOLD_DAYS} дн.)")
-    elif http_dates:
-        max_http_date = max(http_dates)
-        http_age = (today - max_http_date).days
-        if http_age <= STALE_THRESHOLD_DAYS:
-            cbr_xlsx_fresh = True
-            print(f"  -> CBR XLSX HTTP-заголовок свежий: {max_http_date} (возраст {http_age} дн.)")
-        else:
-            print(f"  -> CBR XLSX HTTP-заголовок УСТАРЕЛ: {max_http_date} (возраст {http_age} дн., порог {STALE_THRESHOLD_DAYS} дн.)")
 
     # === ШАГ 2: Проверка свежести данных CBR XLSX ===========================
     source_label = "cbr_xlsx"
@@ -543,6 +528,11 @@ def main() -> int:
     write_rates_json(deposits, mortgage, loans, source_label=source_label)
     if not patch_index(today_str):
         return 1
+
+    if stale:
+        print(f"  -> STALE: данные устарели ({stale_error}), завершаем с ошибкой для видимости в Actions")
+        return 1
+
     print("Done.")
     return 0
 
