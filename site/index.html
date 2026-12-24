@@ -279,6 +279,7 @@
     <p>Бесплатные гайды и полезная рассылка. Отписаться можно в один клик.</p>
     <div class="lead-form">
       <form action="/api/subscribe" method="POST" data-uni-form>
+          <input type="text" name="website" tabindex="-1" autocomplete="off" style="display:none !important;">
           <input type="text" name="website" style="position:absolute;left:-9999px;top:-9999px;opacity:0;height:0;width:0" tabindex="-1" autocomplete="off">          <input type="hidden" name="source" value="kredato">
           <input type="hidden" name="magnet" value="magnet-3-deposits-rates">
 
@@ -335,6 +336,7 @@
   <div class="inner">
     <p>Гайды по финансам — без спама</p>
     <form class="optin-inline" action="/api/subscribe" method="POST" data-uni-form>
+          <input type="text" name="website" tabindex="-1" autocomplete="off" style="display:none !important;">
       <input type="email" name="email" placeholder="you@example.com" required>
       <button type="submit" class="btn sm">Подписаться</button>
     </form>

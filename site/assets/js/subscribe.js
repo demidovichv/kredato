@@ -64,6 +64,12 @@
       e.preventDefault();
       var email = (form.querySelector('input[name="email"]') || {}).value || '';
       var consent = (form.querySelector('input[name="consent"]') || {}).checked;
+      var website = (form.querySelector('input[name="website"]') || {}).value || '';
+
+      // Honeypot: если заполнено скрытое поле — это бот, игнорируем отправку
+      if (website) {
+        return;
+      }
 
       if (!email || !email.includes('@')) {
         successEl.textContent = 'Укажите корректный email и согласие на рассылку.';
