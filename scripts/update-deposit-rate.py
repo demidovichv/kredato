@@ -237,6 +237,26 @@ def parse_tbank_deposits(html: str) -> tuple[float, float] | None:
     return round(min(rates), 1), round(max(rates), 1)
 
 
+def parse_gazprombank_loans(html: str) -> tuple[float, float] | None:
+    """Заглушка: парсинг ставок по кредитам с Газпромбанка (реализовать позже)."""
+    return None
+
+
+def parse_gazprombank_mortgage(html: str) -> tuple[float, float] | None:
+    """Заглушка: парсинг ставок по ипотеке с Газпромбанка (реализовать позже)."""
+    return None
+
+
+def parse_tbank_loans(html: str) -> tuple[float, float] | None:
+    """Заглушка: парсинг ставок по кредитам с Т-Банка (реализовать позже)."""
+    return None
+
+
+def parse_tbank_mortgage(html: str) -> tuple[float, float] | None:
+    """Заглушка: парсинг ставок по ипотеке с Т-Банка (реализовать позже)."""
+    return None
+
+
 def fmt(n: float) -> str:
     return f"{n:.1f}".replace(".", ",")
 
@@ -250,9 +270,35 @@ def safe_range(rng: tuple[float, float] | None, fallback: tuple[float, float], l
 
 
 def extract_sheet_date(ws):
-    """Извлечь дату из ячеек XLSX. В файлах ЦБ дат в ячейках НЕТ,
-    поэтому всегда возвращает None. Используется только как запасной вариант."""
+    """Извлечь дату из ячеек XLSX. В файлах ЦБ дата часто указана в
+    ячейке заголовка (A1 / первая строка), поэтому проверяем её в первую очередь.
+    """
     try:
+        # Проверяем ячейки заголовка в первую очередь
+        for cell_ref in ("A1", "B1", "C1", "A2", "B2"):
+            try:
+                cell = ws[cell_ref]
+                val = cell.value
+                if val is None:
+                    continue
+                if isinstance(val, str):
+                    for fmt in ("%d.%m.%Y", "%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y", "%Y.%m.%d", "%d.%m.%y"):
+                        try:
+                            return datetime.strptime(val.strip(), fmt).date()
+                        except ValueError:
+                            pass
+                if isinstance(val, (int, float)) and 1 <= val <= 100000:
+                    base = datetime(1899, 12, 30)
+                    return (base + timedelta(days=val)).date()
+                if hasattr(cell, "date") and callable(getattr(cell, "date", None)):
+                    try:
+                        return cell.date()
+                    except Exception:
+                        pass
+            except Exception:
+                continue
+
+        # Общий перебор всех ячеек (запасной вариант)
         for row in ws.iter_rows(values_only=True):
             for cell in row:
                 if cell is None:
@@ -283,19 +329,15 @@ def extract_sheet_date(ws):
                                 return datetime.strptime(val.strip(), fmt).date()
                             except ValueError:
                                 pass
-                    elif isinstance(val, (int, float)):
-                        try:
+                    try:
+                        valf = float(val)
+                        if 1 <= valf <= 100000:
                             base = datetime(1899, 12, 30)
-                            if 1 <= val <= 100000:
-                                return (base + timedelta(days=val)).date()
-                        except (ValueError, OverflowError):
-                            pass
-                    elif isinstance(val, datetime):
-                        return val.date()
-                    elif isinstance(val, date):
-                        return val
-    except Exception as e:
-        print(f"  -> extract_sheet_date error: {e}")
+                            return (base + timedelta(days=valf)).date()
+                    except (ValueError, OverflowError):
+                        pass
+    except Exception:
+        pass
     return None
 
 
@@ -438,6 +480,8 @@ def main() -> int:
 
     # Если CBR XLSX устарел или недоступен — пробуем резервные источники (сайты банков)
     bank_deposits = None
+    bank_loans = None
+    bank_mortgage = None
     bank_source = None
     if not cbr_xlsx_fresh or not cbr_xlsx_ok:
         if not cbr_xlsx_ok:
@@ -502,12 +546,18 @@ def main() -> int:
             stale_error = f"max_date={max_date.isoformat()} age={age_days}d"
             print(f"  -> STALE: лучшая доступная дата {max_date}, возраст {age_days} дн.")
 
-            # Если CBR устарел и есть банковские данные — используем их для депозитов
+            # Если CBR устарел и есть банковские данные — используем их
             if bank_deposits and not cbr_xlsx_fresh:
                 print(f"  -> Подменяем ставки по вкладам данными банков ({bank_source})")
                 deposits = bank_deposits
-                source_label = f"{bank_source}_fallback"
-                source = bank_source
+            if bank_loans and not cbr_xlsx_fresh:
+                print(f"  -> Подменяем ставки по кредитам данными банков ({bank_source})")
+                loans = bank_loans
+            if bank_mortgage and not cbr_xlsx_fresh:
+                print(f"  -> Подменяем ставки по ипотеке данными банков ({bank_source})")
+                mortgage = bank_mortgage
+            source_label = f"{bank_source}_fallback"
+            source = bank_source
         else:
             print(f"  -> FRESH: данные актуальны, дата {max_date}, возраст {age_days} дн.")
     else:
@@ -519,8 +569,12 @@ def main() -> int:
         if bank_deposits:
             print(f"  -> Используем данные банков ({bank_source}) как последний шанс")
             deposits = bank_deposits
-            source_label = f"{bank_source}_fallback"
-            source = bank_source
+        if bank_loans:
+            loans = bank_loans
+        if bank_mortgage:
+            mortgage = bank_mortgage
+        source_label = f"{bank_source}_fallback"
+        source = bank_source
 
     # Обновляем rates.json и index.html всегда, даже если stale=true.
     # Статус stale=true только информирует, не блокирует.
